@@ -1321,6 +1321,8 @@ function handleHealthCheck(req, res) {
     bufferedBytes: mp?.bufferedBytes ?? 0,
     aoiCells: mp?.aoiCells ?? 0,
     dirtySavesPending: mp?.dirtySavesPending ?? 0,
+    rssMb: Math.round(process.memoryUsage().rss / 1048576),
+    heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1048576),
     db,
     moderation: mod ? {
       tmsEnabled: Boolean(mod.tmsEnabled),
