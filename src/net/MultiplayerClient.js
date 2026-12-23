@@ -1271,7 +1271,9 @@ export function createMultiplayerClient({
       ws = null;
       clearTimers();
       selfId = null;
-      if (event && (event.code === 4004 || event.code === 4005 || (event.code === 4001 && (event.reason === 'auth_required' || event.reason === 'session_replaced')))) {
+      // 仅封禁(4004)与停服维护(4005)停止重连；鉴权失败(4001 auth_required)与同账号被顶号(4001 session_replaced)
+      // 走退避重连，避免一次瞬时拒绝就让整个页面永久停在「联机离线」，必须手动刷新才能恢复。
+      if (event && (event.code === 4004 || event.code === 4005)) {
         manualDisconnect = true;
       }
       setStatus('disconnected');
