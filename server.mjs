@@ -1480,7 +1480,7 @@ const server = http.createServer(async (req, res) => {
       const up = Math.floor(process.uptime());
       const stat = multiplayer?.getStats?.() || {};
       let label = '已连续运行';
-      let message = up >= 86400 ? `${Math.floor(up / 86400)}天` : up >= 3600 ? `${Math.floor(up / 3600)}时` : `${Math.min(up, 59)}分`;
+      let message = up >= 86400 ? `${Math.floor(up / 86400)}天` : up >= 3600 ? `${Math.floor(up / 3600)}时` : up >= 60 ? `${Math.floor(up / 60)}分` : `${up}秒`;
       let color = 'lightgrey';
       if (metric === 'mem') { label = '内存'; message = `${Math.round(process.memoryUsage().rss / 1048576)} MB`; color = 'blue'; }
       else if (metric === 'online') { label = '在线人数'; message = String(stat.onlineCount ?? 0); color = 'green'; }
