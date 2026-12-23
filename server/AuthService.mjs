@@ -97,8 +97,11 @@ export function isLoopbackIp(ip) {
 
 export function getClientIp(req) {
   const peerIp = normalizeIp(req?.socket?.remoteAddress || '');
+  // 平台型部署（Railway / Render 等托管代理）里对端不是 loopback，但容器只暴露给平台边缘代理，
+  // 此时显式设置 TRUST_PROXY_HEADERS=1 才信任代理追加的转发头；默认关闭，保持本机 Caddy 行为不变。
+  const trustProxyHeaders = process.env.TRUST_PROXY_HEADERS === '1';
   // 仅当直连来源是本机反代（Caddy）时信任 X-Real-IP / X-Forwarded-For，防外网伪造
-  if (isLoopbackIp(peerIp)) {
+  if (trustProxyHeaders || isLoopbackIp(peerIp)) {
     const xReal = normalizeIp(req?.headers?.['x-real-ip'] || '');
     if (xReal) return xReal;
     const xff = req?.headers?.['x-forwarded-for'];
