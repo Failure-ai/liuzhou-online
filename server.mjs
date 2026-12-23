@@ -1474,6 +1474,20 @@ const server = http.createServer(async (req, res) => {
       handleHealthCheck(req, res);
       return;
     }
+        // README 徽章：/api/badge（运行时长） /api/badge/mem（内存） /api/badge/online（在线数）
+    if (pathname === '/api/badge' || pathname.startsWith('/api/badge/')) {
+      const metric = pathname === '/api/badge' ? 'uptime' : pathname.slice('/api/badge/'.length).replace(/\/+$/, '');
+      const up = Math.floor(process.uptime());
+      const stat = multiplayer?.getStats?.() || {};
+      let label = '已连续运行';
+      let message = up >= 86400 ? `${Math.floor(up / 86400)}天` : up >= 3600 ? `${Math.floor(up / 3600)}时` : `${Math.min(up, 59)}分`;
+      let color = 'lightgrey';
+      if (metric === 'mem') { label = '内存'; message = `${Math.round(process.memoryUsage().rss / 1048576)} MB`; color = 'blue'; }
+      else if (metric === 'online') { label = '在线人数'; message = String(stat.onlineCount ?? 0); color = 'green'; }
+      else if (metric !== 'uptime') { sendJson(res, 404, { ok: false, error: 'badge metric not found' }); return; }
+      sendJson(res, 200, { schemaVersion: 1, label, message, color });
+      return;
+    }
 
     if (pathname === '/api/dev-diag' && (!isProdServing() || process.env.ENABLE_DEV_DIAG === '1')) {
       handleDevDiag(req, res);
