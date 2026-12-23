@@ -1,5 +1,36 @@
 <div align="center">
 
+## 🚀 我在railway上的部署(0成本-实验中)
+
+[![在线体验](https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-%E7%82%B9%E6%88%91%E8%BF%9B%E6%9C%8D-6b46c1?logo=railway&logoColor=white)](https://liuzhou-online.up.railway.app)
+[![已连续运行](https://img.shields.io/endpoint?url=https%3A%2F%2Fliuzhou-online.up.railway.app%2Fapi%2Fbadge)](https://liuzhou-online.up.railway.app/api/health)
+[![常驻内存](https://img.shields.io/endpoint?url=https%3A%2F%2Fliuzhou-online.up.railway.app%2Fapi%2Fbadge%2Fmem)](https://liuzhou-online.up.railway.app/api/health)
+[![在线人数](https://img.shields.io/endpoint?url=https%3A%2F%2Fliuzhou-online.up.railway.app%2Fapi%2Fbadge%2Fonline)](https://liuzhou-online.up.railway.app/api/health)
+
+**在线地址：<https://liuzhou-online.up.railway.app>**
+
+Railway · 东南亚节点 · 1 副本 · Node 24 · 500 MB 持久卷
+
+</div>
+
+| 项 | 值 |
+| --- | --- |
+| 部署平台 | Railway（GitHub 自动部署 `Failure-ai/liuzhou-online` / `main`） |
+| 首次上线 | 2026-12-23 21:29 (UTC+8) |
+| 数据存储 | `node:sqlite`，WAL 模式，库文件在持久卷 `/data` |
+| 资源占用 | 空载常驻约 90–170 MB RSS，堆内存 20 MB 上下 |
+
+| 日期 | 连续运行 | 常驻内存 | 备注 |
+| --- | --- | --- | --- |
+| 2026-12-23 | 0 天 | 168 MB | 首次部署，空载基线 |
+
+> **本仓库说明**：以下为原作者的项目内容。
+
+---
+
+
+<div align="center">
+
 # 🌃 网上柳州 · LIUZHOU ONLINE
 
 **3D 实景城市开放世界多人联机游戏 · 完整前后端源码（MIT 开源）**
