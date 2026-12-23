@@ -2,6 +2,7 @@
 deploy/.secrets/
 .secrets/
 .env
+.vs
 .env.*
 !.env.example
 *.pem
