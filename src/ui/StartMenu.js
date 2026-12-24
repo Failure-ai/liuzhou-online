@@ -12,6 +12,8 @@ const TITLE_VIDEO_PATH = '/public/video/title-aerial-loop.mp4?v=midnight-ow-2';
 const TITLE_POSTER_PATH = '/public/video/title-aerial-poster.webp?v=midnight-ow-2';
 
 function shouldUseStaticTitleCover() {
+    // 二改：标题页统一使用静态封面，不再加载 5MB 视频
+  return true;
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   try {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return true;
