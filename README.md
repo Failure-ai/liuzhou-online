@@ -7,7 +7,7 @@
 [![常驻内存](https://img.shields.io/endpoint?url=https%3A%2F%2Fliuzhou-online.up.railway.app%2Fapi%2Fbadge%2Fmem)](https://liuzhou-online.up.railway.app/api/health)
 [![在线人数](https://img.shields.io/endpoint?url=https%3A%2F%2Fliuzhou-online.up.railway.app%2Fapi%2Fbadge%2Fonline)](https://liuzhou-online.up.railway.app/api/health)
 
-**在线地址：<https://liuzhou-online.up.railway.app>**   · 东南亚节点 · 1 副本 · Node 24 · 503 MB
+**在线地址：<https://liuzhou-online.up.railway.app>**   · 东南亚节点 · 1 副本 · Node 24 · 503 MB 容量
 
 </div>
 
@@ -26,7 +26,7 @@
 
 | 限制 | 实测/影响 |
 | --- | --- |
-| **1 vCPU / 0.5 GB 内存** / 503 MB 卷 / 1 个项目最多 3 个服务（当前账号在 30 天试用期，面板显示 2 vCPU / 1 GB） | 免费套餐口径折算：**并发上限约 1100 人，稳定舒适区 800≈900 人**。内存一直很松（1200 人 303 MB，占 61%），800≈900 人**免费套餐的流量只能撑6小时**左右 |
+| **1 vCPU / 0.5 GB 内存** / 503 MB 卷 / 1 个项目最多 3 个服务（当前账号在 30 天试用期，面板显示 2 vCPU / 1 GB） | 免费套餐口径折算：**并发上限约 1100 人，稳定舒适区 800≈900 人**。内存一直很松（1200 人 303 MB，占 61%），**CPU 是唯一的墙**（Node 单进程只用一个核）；这一规模下 $5 积分约够 **6 小时** 左右 |
 | 每月 **$5 使用积分**（内存 $10/GB·月、CPU $20/vCPU·月、出网 **$0.05/GB**、卷 $0.15/GB·月） | 出网才是成本大头：1200 人分散 6.07 MB/s ≈ 48.6 Mbps ≈ **$1.09/h**（$5 只够 4≈5 小时）；500 人分散 16 Mbps ≈ $0.36/h；10≈20 人日常 $2≈3/月 |
 | 无出站流量 5–10 分钟后休眠，下次请求唤醒 | 有 WebSocket 玩家在线时不会休眠（新账号有 30 天不休眠）；但长期无人时首访需等冷启动（10≈20s），徽章的「连续运行」会归零 |
 | 静态站免费、不限带宽、永不休眠 | 尚未启用：`dist/` + `public/` 仍由动态服务出网，约占总流量三分之一（后续再决定是否启用） |
