@@ -574,7 +574,7 @@ async function bootstrap() {
   engine.addLayer('TerrainAndRiverLayer', terrainAndRiver);
 
   await progressStep(30, '生成全城路网…');
-  const INITIAL_SPAWN_FOCUS = { x: -470, z: 452 };
+  const INITIAL_SPAWN_FOCUS = { x: -55.73, z: 357.61 };
   const [bakedRoadMod, bakedBldgMod] = await earlyBakedLoaders;
   const ROAD_PROGRESS_MAP = {
     classify: { base: 30, span: 0.8, label: '生成全城路网 · 道路分级…' },
@@ -1724,7 +1724,7 @@ async function bootstrap() {
   const venueStart = previewVenue === 'arcade' ? { ...ARCADE.street, yaw: ARCADE.yaw }
     : previewVenue === 'fishing' ? { ...(await import('./game/fishing/FishingPlan.js')).FISHING_CLUB_INFO.entrancePos }
     : null;
-  const spawnPt = islandPreview?.spawn ?? venueStart ?? collision.getSafeSpawnPoint(-470, 452);
+  const spawnPt = islandPreview?.spawn ?? venueStart ?? collision.getSafeSpawnPoint(-55.73, 357.61);
   const player = createPlayer({
     sampleBelt: sampleWuxingBelt,
     engine,
@@ -2264,9 +2264,7 @@ async function bootstrap() {
           )
         )
       : false;
-    const willGoIndoor = Boolean(
-      !immediate && (savedIsIndoor || (!hasSavedWorld && progressStore.isInitialized() && (apt || realEstate)))
-    );
+    const willGoIndoor = false;
 
     // 5 分钟内短时刷新恢复室外位置时先就位玩家，确保高空俯冲准确落到真实位置
     let resumedOutdoorFresh = false;

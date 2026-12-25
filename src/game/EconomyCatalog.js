@@ -13,7 +13,7 @@ import { ARCADE } from './arcade/ArcadePlan.js';
 // =========================================================================
 
 // 新居民默认档案与通行证预览共用。只在建档时赋值，领取证件不会二次发放。
-export const STARTING_COINS = 2147483647;
+export const STARTING_COINS = 3000000;
 
 export const NET_WORTH_TIERS_V2 = Object.freeze([
   Object.freeze({ tier: 1, min: 0, title: '柳州新市民', badge: 'T1', color: '#64748b' }),
