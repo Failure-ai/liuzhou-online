@@ -697,6 +697,8 @@ export function disposeCityBaseMap(bm) {
   }
 }
 
+const CITY_MAP_SPAN_X = PLINTH_BOUNDS.maxX - PLINTH_BOUNDS.minX;
+const CITY_MAP_SPAN_Z = PLINTH_BOUNDS.maxZ - PLINTH_BOUNDS.minZ;
 const PREBAKED_CITY_MAP_SPEC = Object.freeze({
   version: 1,
   metaUrl: '/public/textures/ui/liuzhou-city-map-base.json',
@@ -706,15 +708,15 @@ const PREBAKED_CITY_MAP_SPEC = Object.freeze({
       id: 'mobile',
       url: '/public/textures/ui/liuzhou-city-map-base-2048.webp',
       width: 2048,
-      height: 1661,
-      S: 2048 / (PLINTH_BOUNDS.maxX - PLINTH_BOUNDS.minX),
+      height: Math.round((2048 * CITY_MAP_SPAN_Z) / CITY_MAP_SPAN_X),
+      S: 2048 / CITY_MAP_SPAN_X,
     }),
     desktop: Object.freeze({
       id: 'desktop',
       url: '/public/textures/ui/liuzhou-city-map-base-4096.webp',
       width: 4096,
-      height: 3322,
-      S: 4096 / (PLINTH_BOUNDS.maxX - PLINTH_BOUNDS.minX),
+      height: Math.round((4096 * CITY_MAP_SPAN_Z) / CITY_MAP_SPAN_X),
+      S: 4096 / CITY_MAP_SPAN_X,
     }),
   }),
 });

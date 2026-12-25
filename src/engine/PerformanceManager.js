@@ -359,7 +359,7 @@ export function readUrlRenderOverrides(searchOverride) {
 }
 
 /**
- * 结合设备类型、CPU 核数与当次诊断 URL 参数计算有效画质配置（PC 桌面端 100% 透传原档位；
+ * 结合设备类型、CPU 核数与当次诊断 URL 参数计算有效画质配置（默认档位为均衡 balanced；
  * 手机端切 balanced/high 时施加安全 Composer RT 封顶 <=1440px / MSAA=0 / 关平面水面倒影防 OOM；
  * 超低核 <=2 核设备自动收紧 mobile DPR 至 1.25 并默认关闭太阳阴影）。
  */
@@ -503,24 +503,8 @@ export function detectQualityTier(envOverride) {
     return urlOverride;
   }
 
-  // 2. 平板 / iPadOS（含桌面 UA 伪装的 maxTouchPoints > 1 && Macintosh）默认 balanced 档，防 Jetsam OOM 且兼顾清晰度
-  const platform = detectClientPlatform(env);
-  if (platform.isTablet) {
-    return 'balanced';
-  }
-
-  // 3. 手机 / 微信 H5 / 小屏触控设备默认 mobile 档
-  if (platform.isPhone || platform.isMobile) {
-    return 'mobile';
-  }
-
-  // 4. 低核心桌面/轻薄本
-  if (env.hardwareConcurrency > 0 && env.hardwareConcurrency <= 4) {
-    return 'balanced';
-  }
-
-  // 5. PC 桌面默认 high 档，100% 保留原有极致画质
-  return 'high';
+  // 2. 默认「均衡」(balanced) 档位；用户可在启动菜单/设置中切换流畅或极致（或显式 ?quality= 覆盖）
+  return 'balanced';
 }
 
 /* ============================================================================

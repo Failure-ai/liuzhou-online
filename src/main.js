@@ -22,6 +22,12 @@ import { inLiudong, underLiudongRoof, byStop, PORT_LANDING, PORT_STOP, LD_STOP, 
 import { apartmentExitPose, starterBikePad } from './game/ApartmentArrival.js';
 import { createResidenceEntry, removeOnboardingCurtainImmediate } from './ui/ResidenceEntry.js';
 import { installClientErrorTelemetry, createClientOpsManager } from './game/ClientOpsManager.js';
+import { createNewAreaTriggers } from './game/NewAreaTriggers.js';
+import { createTunnelStructures } from './map/tunnels/SanmenjiangTunnel.js';
+import { createJinglanCampground } from './map/landmarks/JinglanCampground.js';
+import { createGushanPark } from './map/landmarks/GushanPark.js';
+import { createJinglanBridge } from './map/landmarks/JinglanBridge.js';
+import { createYangheInterchange } from './map/landmarks/YangheInterchange.js';
 
 /**
  * 网上柳州（LIUZHOU ONLINE）· 全城 3D 开放世界客户端总装配入口
@@ -1596,6 +1602,38 @@ async function bootstrap() {
     });
   }
   goldenAxis.setPbrMix?.(engine.materials.mode === 'clay' ? 0 : 1);
+
+  // 三门江隧道双洞 / 柳南高速下穿洞身与洞门、静兰梦田湾露营地（静态低面模型，注册实体障碍）
+  const tunnelStructures = createTunnelStructures({ mapCtx });
+  engine.scene.add(tunnelStructures);
+  registerExtraObstacles(tunnelStructures);
+  const jinglanCampground = createJinglanCampground({ mapCtx });
+  engine.scene.add(jinglanCampground);
+  registerExtraObstacles(jinglanCampground);
+
+  // 鼓山公园（人工湖/拱桥/鼓锤雕塑/重檐亭/康养区）、静兰大桥（五跨双肋拱/桥墩/桥灯/桥名牌）、
+  // 阳和立交桥（双层主线高架/苜蓿叶绿地/洋紫荆/龙门指示牌）三处新区重点场景精雕
+  const gushanPark = createGushanPark({ mapCtx });
+  engine.scene.add(gushanPark);
+  registerExtraObstacles(gushanPark);
+  if (gushanPark.userData?.walkableMeshes?.length) {
+    collision.registerWalkableLayer?.(gushanPark, 'landmark', {
+      filter: (o) => o.userData?.walkable === true,
+      forceInclude: true,
+    });
+  }
+  const jinglanBridge = createJinglanBridge({ mapCtx, collision, roadShared: roadNetwork.userData.roadShared });
+  engine.scene.add(jinglanBridge);
+  registerExtraObstacles(jinglanBridge);
+  const yangheInterchange = createYangheInterchange({ mapCtx, collision, roadShared: roadNetwork.userData.roadShared });
+  engine.scene.add(yangheInterchange);
+  registerExtraObstacles(yangheInterchange);
+  if (yangheInterchange.userData?.walkableMeshes?.length) {
+    collision.registerWalkableLayer?.(yangheInterchange, 'bridge', {
+      filter: (o) => o.userData?.walkable === true,
+      forceInclude: true,
+    });
+  }
 
   await progressStep(92, '准备角色与出生点…');
   const [
@@ -4670,6 +4708,7 @@ async function bootstrap() {
     onToggleOtherworld: handleToggleOtherworld,
     getOtherworldState: () => otherworld.getState(),
   });
+  const newAreaTriggers = createNewAreaTriggers({ hud });
   if (hud && typeof hud.openWorldMap === 'function') {
     const rawOpenWorldMap = hud.openWorldMap.bind(hud);
     hud.openWorldMap = (on = true) => {
@@ -8767,6 +8806,7 @@ async function bootstrap() {
     _riverRushOpts.nightGlow = effectiveNightGlow;
     riverRush.update(dt, _riverRushOpts);
     maanshanScenic?.update?.(dt);
+    newAreaTriggers.update(dt, player.position);
     fishing?.update?.(dt);
     if (opsManager.isFeatureEnabled('speed_traps')) {
       speedTraps?.update?.(dt);

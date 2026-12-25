@@ -35,7 +35,7 @@ const THEME_KEY = 'lz_admin_theme';
 
 const NAV_ITEMS = [
   { id: 'dashboard', group: '实时监控', label: '实时监控大盘', sub: 'CCU · 留存 · 健康与报错', icon: 'dashboard', perms: ['dashboard'], mount: mountDashboardView },
-  { id: 'heatmap', group: '实时监控', label: '柳州全城热力图', sub: '百里柳江实时坐标探针', icon: 'map', perms: ['dashboard'], mount: mountHeatmapView },
+  { id: 'heatmap', group: '实时监控', label: '柳州全城热力图', sub: '全城实时坐标探针', icon: 'map', perms: ['dashboard'], mount: mountHeatmapView },
   { id: 'ops', group: '游戏运营', label: '运维与发布控制', sub: '维护门禁 · 15 熔断开关 · 公告邮件', icon: 'ops', perms: ['ops', 'announcements', 'mails'], mount: mountOpsView },
   { id: 'players', group: '游戏运营', label: '玩家与邀请码 GM', sub: '桂B 市民档案 · 存档快照 · 裂变', icon: 'players', perms: ['players', 'players_mod', 'invites'], mount: mountPlayersView },
   { id: 'moderation', group: '游戏运营', label: '聊天安全与举报', sub: '世界频道巡检 · 热更新词库 · 工单', icon: 'shield', perms: ['moderation', 'moderation_read', 'chat', 'reports'], mount: mountModerationView },

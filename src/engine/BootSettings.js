@@ -41,7 +41,7 @@ export function loadBootPrefs(urlParams) {
   const urlQ = parseQualityTier(urlParams.get('quality'));
   const validTod = ['day', 'sunset', 'night'].includes(saved.timeOfDay) ? saved.timeOfDay : 'day';
   // Only return an explicit quality override if ?quality= or user-saved preference exists;
-  // otherwise return null so PerformanceManager.detectQualityTier() handles mobile/low-core/PC properly.
+  // otherwise return null so PerformanceManager.detectQualityTier() falls back to the default balanced tier.
   const validQ = urlQ || parseQualityTier(saved.quality);
   const validFov = Number.isFinite(Number(saved.fov))
     ? Math.max(50, Math.min(90, Math.round(Number(saved.fov))))

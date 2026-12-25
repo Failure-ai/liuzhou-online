@@ -369,9 +369,9 @@ export function sanitizeFireworkScript(raw, fallbackScript = STARTER_FIREWORK_SH
     anchors.push({
       id,
       name: cleanStr(a.name, 32, `发射阵地 ${i + 1}`),
-      x: Math.round(clampNum(a.x, -3000, 4200, -440) * 10) / 10,
+      x: Math.round(clampNum(a.x, -3000, 11800, -440) * 10) / 10,
       y: Math.round(clampNum(a.y, -6, 220, -4.4) * 10) / 10,
-      z: Math.round(clampNum(a.z, -2400, 2400, 560) * 10) / 10,
+      z: Math.round(clampNum(a.z, -2400, 6000, 560) * 10) / 10,
       enabled: a.enabled !== false,
     });
   }
@@ -381,9 +381,9 @@ export function sanitizeFireworkScript(raw, fallbackScript = STARTER_FIREWORK_SH
 
   const rawWc = src.wordCenter && typeof src.wordCenter === 'object' ? src.wordCenter : fb.wordCenter || DEFAULT_WORD_CENTER;
   const wordCenter = {
-    x: Math.round(clampNum(rawWc.x, -3000, 4200, DEFAULT_WORD_CENTER.x) * 10) / 10,
+    x: Math.round(clampNum(rawWc.x, -3000, 11800, DEFAULT_WORD_CENTER.x) * 10) / 10,
     y: Math.round(clampNum(rawWc.y, 60, 300, DEFAULT_WORD_CENTER.y) * 10) / 10,
-    z: Math.round(clampNum(rawWc.z, -2400, 2400, DEFAULT_WORD_CENTER.z) * 10) / 10,
+    z: Math.round(clampNum(rawWc.z, -2400, 6000, DEFAULT_WORD_CENTER.z) * 10) / 10,
     widthM: Math.round(clampNum(rawWc.widthM, 36, 180, DEFAULT_WORD_CENTER.widthM)),
   };
 
@@ -569,9 +569,9 @@ export function sanitizeLiveCue(raw) {
       accentColor: cleanHex(src.accentColor, '#ff8ec4'),
       holdSec: Math.round(clampNum(src.holdSec, 4, 40, 14)),
       scale: Math.round(clampNum(src.scale, 0.5, 2.0, 1.15) * 100) / 100,
-      x: Number.isFinite(Number(src.x)) ? clampNum(src.x, -3000, 4200, DEFAULT_WORD_CENTER.x) : DEFAULT_WORD_CENTER.x,
+      x: Number.isFinite(Number(src.x)) ? clampNum(src.x, -3000, 11800, DEFAULT_WORD_CENTER.x) : DEFAULT_WORD_CENTER.x,
       y: Number.isFinite(Number(src.y)) ? clampNum(src.y, 45, 250, DEFAULT_WORD_CENTER.y) : DEFAULT_WORD_CENTER.y,
-      z: Number.isFinite(Number(src.z)) ? clampNum(src.z, -2400, 2400, DEFAULT_WORD_CENTER.z) : DEFAULT_WORD_CENTER.z,
+      z: Number.isFinite(Number(src.z)) ? clampNum(src.z, -2400, 6000, DEFAULT_WORD_CENTER.z) : DEFAULT_WORD_CENTER.z,
     };
   }
 
@@ -602,9 +602,9 @@ export function sanitizeLiveCue(raw) {
       id: `cue_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       kind,
       shellType,
-      x: clampNum(src.x, -3000, 4200, -440),
+      x: clampNum(src.x, -3000, 11800, -440),
       y: clampNum(src.y, 35, 220, 115),
-      z: clampNum(src.z, -2400, 2400, 560),
+      z: clampNum(src.z, -2400, 6000, 560),
       color: cleanHex(src.color, '#ff8ec4'),
       accentColor: cleanHex(src.accentColor, '#ffd86b'),
       scale: Math.round(clampNum(src.scale, 0.6, 2.0, 1.3) * 100) / 100,

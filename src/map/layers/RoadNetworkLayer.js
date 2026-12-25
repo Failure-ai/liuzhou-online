@@ -371,6 +371,10 @@ function* prepareGroundRoadLayout(geometryData, mapCtx) {
   for (let i = 0; i < rawRoads.length; i++) {
     const r = rawRoads[i];
     if (!r.path || r.path.length < 2) continue;
+    // 深层山体隧道/下穿通道由独立隧道结构层与碰撞覆盖渲染，不在地表重复铺设路面
+    if (r.tunnel && Number(r.layer || 0) < 0) continue;
+    // 阳和立交主线高架由独立精雕层（YangheInterchange）整体渲染，避免与地面路重复
+    if (r.customInterchange) continue;
     const spec = ROAD_SPECS[r.kind] || ROAD_SPECS.residential;
 
     let anyIn = false;
@@ -639,6 +643,16 @@ function* planGroundRoads(geometryData, mapCtx, isMobileLite, onLayout, resumeLa
       pts: run.pts,
     });
   }
+  // 独立精雕立交（如阳和立交主线/匝道）同样纳入高架投影，避免地面树木、路灯、护栏长到桥面上
+  for (const r of geometryData?.roads || []) {
+    if (!r.customInterchange || !r.path || r.path.length < 2) continue;
+    elevatedProxyRoads.push({
+      id: elevIdx++,
+      spec: ROAD_SPECS.motorway,
+      width: clampRoadWidth(r.width, r.kind) + 1.4,
+      pts: r.path,
+    });
+  }
   const viaductFootprint = buildRoadFootprintIndex(elevatedProxyRoads, 1, false);
 
   // 6.8 预先规划全城路口圆角人行道倒角及其精确切点裁剪表（使直路人行道精准止于圆弧切点 T_A/T_B，零断层、零重影、零突兀方角）
@@ -649,6 +663,44 @@ function* planGroundRoads(geometryData, mapCtx, isMobileLite, onLayout, resumeLa
     queryStage3Approach
   );
   yield { phase: 'fillets_plan' };
+
+  // 公园/游园临路边界采样索引：中央护栏在公园入口附近留出过街缺口，避免阻断步行接入
+  const parkAccessGrid = new Map();
+  const PARK_ACCESS_CELL = 16;
+  for (const park of geometryData?.parks || []) {
+    for (const ring of park.rings || []) {
+      if (!Array.isArray(ring) || ring.length < 2) continue;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const n = Math.max(1, Math.ceil(len / 8));
+        for (let k = 0; k < n; k++) {
+          const t = k / n;
+          const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+          const key = Math.floor(x / PARK_ACCESS_CELL) + ',' + Math.floor(z / PARK_ACCESS_CELL);
+          let arr = parkAccessGrid.get(key);
+          if (!arr) { arr = []; parkAccessGrid.set(key, arr); }
+          arr.push(x, z);
+        }
+      }
+    }
+  }
+  const nearParkEdge = (x, z, radius = 16) => {
+    const gx = Math.floor(x / PARK_ACCESS_CELL), gz = Math.floor(z / PARK_ACCESS_CELL);
+    const span = Math.ceil(radius / PARK_ACCESS_CELL);
+    const r2 = radius * radius;
+    for (let dx = -span; dx <= span; dx++) {
+      for (let dz = -span; dz <= span; dz++) {
+        const arr = parkAccessGrid.get((gx + dx) + ',' + (gz + dz));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i += 2) {
+          const ddx = arr[i] - x, ddz = arr[i + 1] - z;
+          if (ddx * ddx + ddz * ddz < r2) return true;
+        }
+      }
+    }
+    return false;
+  };
 
   // 7. 逐条生成真 3D 立体路基（含等宽圆角接头与坡面实心路肩裙边）、平滑收窄人行道、无冲突标线与街道构件
   for (let ri = 0; ri < groundRoads.length; ri++) {
@@ -681,7 +733,8 @@ function* planGroundRoads(geometryData, mapCtx, isMobileLite, onLayout, resumeLa
         cleanupStats,
         trimsByRoadSide,
         markingCtx,
-        isMobileLite
+        isMobileLite,
+        nearParkEdge
       );
     }
     if ((ri & 15) === 15) yield { phase: 'extrude', ratio: (ri + 1) / Math.max(1, groundRoads.length) };
@@ -3154,7 +3207,8 @@ function extrudeTrimmedVehicleRoad(
   cleanupStats = null,
   trimsByRoadSide = null,
   markingCtx = null,
-  isMobileLite = false
+  isMobileLite = false,
+  nearParkEdge = null
 ) {
   const pts = road.pts;
   const spec = road.spec;
@@ -3905,6 +3959,7 @@ function extrudeTrimmedVehicleRoad(
           !road.coreProfile?.suppressDefaultCenterGuardrail &&
           spec.rank >= 4 &&
           width >= 12.8 &&
+          !(nearParkEdge && nearParkEdge(midX, midZ, 16)) &&
           !footprint.isInsideOther(midX, midZ, road.id, i, 2.2, 1)
         ) {
           addGuardrailUnit(instances, dummy, midX, midY, midZ, yaw, 3.8);
@@ -6819,6 +6874,10 @@ export function computeRoadSharedOnly(geometryData, mapCtx) {
   for (let i = 0; i < rawRoads.length; i++) {
     const r = rawRoads[i];
     if (!r.path || r.path.length < 2) continue;
+    // 深层山体隧道/下穿通道由独立隧道结构层与碰撞覆盖渲染，不在地表重复铺设路面
+    if (r.tunnel && Number(r.layer || 0) < 0) continue;
+    // 阳和立交主线高架由独立精雕层（YangheInterchange）整体渲染，避免与地面路重复
+    if (r.customInterchange) continue;
     const spec = ROAD_SPECS[r.kind] || ROAD_SPECS.residential;
     let anyIn = false;
     for (const [x, z] of r.path) {
@@ -7024,6 +7083,15 @@ export function computeRoadSharedOnly(geometryData, mapCtx) {
       spec: ROAD_SPECS.primary,
       width: run.halfW * 2 + 1.4,
       pts: run.pts,
+    });
+  }
+  for (const r of geometryData?.roads || []) {
+    if (!r.customInterchange || !r.path || r.path.length < 2) continue;
+    elevatedProxyRoads.push({
+      id: elevIdx++,
+      spec: ROAD_SPECS.motorway,
+      width: clampRoadWidth(r.width, r.kind) + 1.4,
+      pts: r.path,
     });
   }
   const viaductFootprint = buildRoadFootprintIndex(elevatedProxyRoads, 1, false);

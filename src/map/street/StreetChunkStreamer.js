@@ -16,6 +16,7 @@ import {
 import { GOLDEN_AXIS_MICRO_SITES } from './GoldenAxisMicroLandmarks.js';
 import { isInsidePlinth, PLINTH_BOUNDS } from '../MapBounds.js';
 import { getLandmarkExclusionZone } from '../LandmarkExclusions.js';
+import { isGushanParkCrafted } from '../landmarks/GushanPark.js';
 import { LIUZHOU_PUBLIC_SCHOOLS } from '../schools/LiuzhouSchoolsCatalog.js';
 import { createStaticBoundsIndex } from '../StaticBoundsIndex.js';
 import { getMapTextureScale } from '../MapTextureUtils.js';
@@ -234,7 +235,13 @@ function isInCoreAxisCbdNoPoleZone(x, z) {
   }
   if (x >= 1190 && x <= 1920 && z >= -510 && z <= 535) return true;      // 蟠龙路 & 窑埠古镇前
   if (x >= 2350 && x <= 2510 && z >= -365 && z <= 2010) return true;     // 东环大道南段 & 燎原路
-  if (x >= 2420 && x <= 4200 && z >= 210 && z <= 1280) return true;      // 西江路 & 静兰路南段
+  if (x >= 2420 && x <= 4800 && z >= 210 && z <= 1280) return true;      // 西江路 & 静兰路南段（含东扩段）
+  // Zone F 东扩静兰东片区主干道（地下管网，禁刷水泥电线杆、架空黑电线与错位随机龙门！）
+  if (x >= 3600 && x <= 4800 && z >= -1380 && z <= -1150) return true;   // 桂柳路全段（含东扩段）
+  if (x >= 3780 && x <= 4800 && z >= -500 && z <= -430) return true;     // 静兰路东一巷
+  if (x >= 3770 && x <= 4800 && z >= -940 && z <= -700) return true;     // 静兰片区南二路
+  // Zone G 东扩古亭山—泉南高速与南扩阳和片区主干道（高速/快速路与园区大道，禁刷水泥电线杆、架空黑电线与错位随机龙门）
+  if (x >= 4800 && x <= 11600 && z >= -3300 && z <= 6000) return true;   // 古亭大道/阳和大道/东外环南段/柳南高速/泉南高速及阳和片区
   if (x >= 260 && x <= 2080 && z >= 1720 && z <= 2010) return true;      // 银桐路（南方花鸟市场横轴）
   if (x >= -810 && x <= -350 && z >= 1490 && z <= 2010) return true;     // 柳石路北段
   return false;
@@ -1448,6 +1455,42 @@ function* addPlazaScatter(chunkBuckets, geometryData, urbanData) {
     }
     return false;
   };
+  // 空地景观撒在城市功能区、近郊缓冲及新区建筑聚集区，避免古亭山/阳和乡村与山野铺满长椅花箱。
+  const URBAN_CELL = 200;
+  const URBAN_PAD = 240;
+  const urbanCells = new Set();
+  for (const d of (urbanData && urbanData.districts) || []) {
+    const ring = d.ring;
+    if (!Array.isArray(ring) || ring.length < 3) continue;
+    let uMinX = Infinity, uMaxX = -Infinity, uMinZ = Infinity, uMaxZ = -Infinity;
+    for (const [x, z] of ring) {
+      if (x < uMinX) uMinX = x;
+      if (x > uMaxX) uMaxX = x;
+      if (z < uMinZ) uMinZ = z;
+      if (z > uMaxZ) uMaxZ = z;
+    }
+    const cx0 = Math.floor((uMinX - URBAN_PAD) / URBAN_CELL);
+    const cx1 = Math.floor((uMaxX + URBAN_PAD) / URBAN_CELL);
+    const cz0 = Math.floor((uMinZ - URBAN_PAD) / URBAN_CELL);
+    const cz1 = Math.floor((uMaxZ + URBAN_PAD) / URBAN_CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) urbanCells.add(cx * 4096 + cz + 2048);
+    }
+  }
+  // 新区（阳和/古亭）新增建筑聚集区同样纳入城市景观撒点范围，避免新城空地缺少绿化与街具
+  const bList = geometryData && Array.isArray(geometryData.buildings) ? geometryData.buildings : null;
+  if (bList) {
+    for (const b of bList) {
+      const ring = b && b.ring;
+      if (!Array.isArray(ring) || ring.length < 3) continue;
+      let bx = 0, bz = 0;
+      for (const p of ring) { bx += p[0]; bz += p[1]; }
+      bx /= ring.length; bz /= ring.length;
+      if (bx <= 4800 && bz <= 4800) continue;
+      urbanCells.add(Math.floor(bx / URBAN_CELL) * 4096 + Math.floor(bz / URBAN_CELL) + 2048);
+    }
+  }
+  const inUrban = (x, z) => urbanCells.has(Math.floor(x / URBAN_CELL) * 4096 + Math.floor(z / URBAN_CELL) + 2048);
 
   // 组团之间的间距：按各类组团实际占地（含树冠）半径，太近的后者放弃，避免树冠压凉亭、伞面互相穿插
   const FOOT = { treeIsland: 3.0, treeSeat: 3.0, lawn: 3.2, planters: 2.6, benches: 1.6, cafe: 4.0, sculpture: 3.2, pavilion: 3.0 };
@@ -1481,6 +1524,7 @@ function* addPlazaScatter(chunkBuckets, geometryData, urbanData) {
   for (let gx = Math.ceil(b.minX / SPACING); gx * SPACING <= b.maxX; gx++) {
     if (gx % 32 === 0) yield;
     for (let gz = Math.ceil(b.minZ / SPACING); gz * SPACING <= b.maxZ; gz++) {
+      if (!inUrban(gx * SPACING, gz * SPACING)) continue;
       const h1 = hash2D(gx * 3 + 11, gz * 5 - 7);
       if (h1 > 0.58) continue; // 留白：不是每个格子都放东西
       const h2 = hash2D(gx * 7 - 3, gz * 2 + 19);
@@ -1549,9 +1593,13 @@ function pickTreeSpecies(x, z, h) {
 // 滨江步道：沿主江岸线每 9m 一个位置，垂柳 / 面江长椅（+花箱）/ 垂柳 循环，每 27m 一盏路灯。
 // 交给空地组团流程展开：有空地图时按真实净空与可站立高度落位（桥、地标平台、道路自动避开）。
 function addRiversidePromenade(chunkBuckets, geometryData, mapCtx) {
-  const river = geometryData && geometryData.waters && geometryData.waters[0];
-  if (!river || !river.rings || !mapCtx || typeof mapCtx.isInRiver !== 'function') return;
-  const STEP = 9;
+  const waters = geometryData && geometryData.waters;
+  if (!Array.isArray(waters) || !waters[0] || !mapCtx || typeof mapCtx.isInRiver !== 'function') return;
+  const ringAreaOf = (r) => {
+    let a = 0;
+    for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+    return Math.abs(a) / 2;
+  };
   const getBucket = (x, z) => {
     const cx = chunkCoord(x);
     const cz = chunkCoord(z);
@@ -1564,11 +1612,30 @@ function addRiversidePromenade(chunkBuckets, geometryData, mapCtx) {
     if (!b.plaza) b.plaza = [];
     return b;
   };
-  for (let rIdx = 0; rIdx < river.rings.length; rIdx++) {
-    // 萝卜洲（rIdx === 2）由 luobozhou-sunset-bar 接管海岛自然沙滩与景观，跳过市政滨江长椅/柳树/花箱
-    if (rIdx === 2) continue;
-    const ring = river.rings[rIdx];
-    if (!ring || ring.length < 3) continue;
+  const riverEntries = [];
+  for (let wi = 0; wi < waters.length; wi++) {
+    const w = waters[wi];
+    if (!w || !w.rings) continue;
+    for (let rIdx = 0; rIdx < w.rings.length; rIdx++) {
+      // 萝卜洲（waters[0] rIdx === 2）由 luobozhou-sunset-bar 接管海岛自然沙滩与景观
+      if (wi === 0 && rIdx === 2) continue;
+      const ring = w.rings[rIdx];
+      if (!ring || ring.length < 3) continue;
+      if (wi !== 0 && ringAreaOf(ring) <= 500000) continue;
+      riverEntries.push({ ring, isExtraRiver: wi !== 0 });
+    }
+  }
+  const ringContains = (x, z, ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  for (const entry of riverEntries) {
+    const ring = entry.ring;
+    const STEP = entry.isExtraRiver ? 27 : 9;
     let acc = 0;
     let slot = 0;
     for (let i = 0; i < ring.length; i++) {
@@ -1584,7 +1651,10 @@ function addRiversidePromenade(chunkBuckets, geometryData, mapCtx) {
       let wz = tx;
       const mx = (a[0] + b[0]) * 0.5;
       const mz = (a[1] + b[1]) * 0.5;
-      if (!mapCtx.isInRiver(mx + wx * 2.5, mz + wz * 2.5)) {
+      const riverSideInside = entry.isExtraRiver
+        ? ringContains(mx + wx * 2.5, mz + wz * 2.5, ring)
+        : mapCtx.isInRiver(mx + wx * 2.5, mz + wz * 2.5);
+      if (!riverSideInside) {
         wx = -wx;
         wz = -wz;
       }
@@ -1607,6 +1677,177 @@ function addRiversidePromenade(chunkBuckets, geometryData, mapCtx) {
         acc += STEP;
       }
       acc -= len;
+    }
+  }
+}
+
+// 全城公园与林地流式乔木补种：城区公园高密度、山地公园稀疏，自动避让道路、建筑、水体与精雕地标；
+// 按公园独立配额铺设，避免单个大型山体公园耗尽全局树木预算导致其余公园缺绿。
+function addCityParkTrees(chunkBuckets, geometryData) {
+  if (!geometryData || !Array.isArray(geometryData.parks)) return;
+  const pointInPoly = (x, z, ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-9) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const ringBBox = (ring) => {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of ring) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    return { minX, maxX, minZ, maxZ };
+  };
+  const ringArea = (ring) => {
+    let area = 0;
+    for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; area += p[0] * q[1] - q[0] * p[1]; }
+    return Math.abs(area) / 2;
+  };
+
+  // 水体索引（带包围盒预筛，避免逐点遍历大江多边形）
+  const waterRings = [];
+  for (const w of geometryData.waters || []) for (const r of w.rings || []) {
+    if (Array.isArray(r) && r.length >= 3) waterRings.push({ ring: r, ...ringBBox(r) });
+  }
+  const inWater = (x, z) => {
+    for (const w of waterRings) {
+      if (x < w.minX || x > w.maxX || z < w.minZ || z > w.maxZ) continue;
+      if (pointInPoly(x, z, w.ring)) return true;
+    }
+    return false;
+  };
+
+  // 道路采样索引（24m 网格）：树木与车道保持 路半宽+2.5m 净空
+  const RGS = 24;
+  const roadGrid = new Map();
+  for (const road of geometryData.roads || []) {
+    if (!road || road.kind === 'footway' || road.tunnel) continue;
+    const path = road.path;
+    if (!Array.isArray(path) || path.length < 2) continue;
+    const clearance = (Number.isFinite(road.width) ? road.width : 6) * 0.5 + 2.5;
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i], b = path[i + 1];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.max(1, Math.ceil(len / 6));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+        const key = Math.floor(x / RGS) + ',' + Math.floor(z / RGS);
+        let arr = roadGrid.get(key);
+        if (!arr) { arr = []; roadGrid.set(key, arr); }
+        arr.push(x, z, clearance);
+      }
+    }
+  }
+  const nearRoad = (x, z) => {
+    const gx = Math.floor(x / RGS), gz = Math.floor(z / RGS);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const arr = roadGrid.get((gx + dx) + ',' + (gz + dz));
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i += 3) {
+          const ddx = arr[i] - x, ddz = arr[i + 1] - z, r = arr[i + 2];
+          if (ddx * ddx + ddz * ddz < r * r) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  // 建筑占位索引（48m 网格，外扩 2m 净空）
+  const BGS = 48;
+  const bGrid = new Map();
+  for (const b of geometryData.buildings || []) {
+    const ring = b && b.ring;
+    if (!Array.isArray(ring) || ring.length < 3) continue;
+    const bb = ringBBox(ring);
+    const item = { ring, minX: bb.minX - 2, maxX: bb.maxX + 2, minZ: bb.minZ - 2, maxZ: bb.maxZ + 2 };
+    for (let ix = Math.floor(item.minX / BGS); ix <= Math.floor(item.maxX / BGS); ix++) {
+      for (let iz = Math.floor(item.minZ / BGS); iz <= Math.floor(item.maxZ / BGS); iz++) {
+        const key = ix + ',' + iz;
+        let arr = bGrid.get(key);
+        if (!arr) { arr = []; bGrid.set(key, arr); }
+        arr.push(item);
+      }
+    }
+  }
+  const inBuilding = (x, z) => {
+    const arr = bGrid.get(Math.floor(x / BGS) + ',' + Math.floor(z / BGS));
+    if (!arr) return false;
+    for (const it of arr) {
+      if (x >= it.minX && x <= it.maxX && z >= it.minZ && z <= it.maxZ) return true;
+    }
+    return false;
+  };
+
+  const getBucket = (x, z) => {
+    const cx = chunkCoord(x);
+    const cz = chunkCoord(z);
+    const key = makeChunkKey(cx, cz);
+    let b = chunkBuckets.get(key);
+    if (!b) {
+      b = { cx, cz, drains: [], trashBins: [], bauhiniaTrees: [], greenTrees: [], lamps: [], props: [] };
+      chunkBuckets.set(key, b);
+    }
+    return b;
+  };
+
+  // 公园分档：城区公园高密度（新城区优先），旧城社区公园中等密度，山体森林公园稀疏补种
+  const entries = [];
+  for (const park of geometryData.parks) {
+    const ring = park && park.rings && park.rings[0];
+    if (!Array.isArray(ring) || ring.length < 3) continue;
+    const area = ringArea(ring);
+    if (area < 300) continue;
+    const bb = ringBBox(ring);
+    const isOld = bb.maxX <= 4800 && bb.maxZ <= 4800;
+    const isMountain = area > 400000;
+    let quota, step, prob;
+    if (isMountain) {
+      quota = Math.min(2600, Math.max(40, Math.round(area / 2600)));
+      step = 26; prob = 0.34;
+    } else if (isOld) {
+      quota = Math.min(520, Math.max(10, Math.round(area / 420)));
+      step = 18; prob = 0.45;
+    } else {
+      quota = Math.min(1500, Math.max(20, Math.round(area / 320)));
+      step = 14; prob = 0.55;
+    }
+    entries.push({ ring, bb, area, isMountain, quota, step, prob });
+  }
+  entries.sort((a, b) => Number(a.isMountain) - Number(b.isMountain) || b.area - a.area);
+  const MAX_TREES = 22000;
+  let placed = 0;
+  for (const e of entries) {
+    let count = 0;
+    const jitter = e.step * 0.7;
+    for (let gx = Math.ceil(e.bb.minX / e.step); gx * e.step <= e.bb.maxX && count < e.quota && placed < MAX_TREES; gx++) {
+      for (let gz = Math.ceil(e.bb.minZ / e.step); gz * e.step <= e.bb.maxZ && count < e.quota && placed < MAX_TREES; gz++) {
+        const h1 = hash2D(gx * 5 + 17, gz * 7 - 23);
+        if (h1 > e.prob) continue;
+        const h2 = hash2D(gx * 3 - 11, gz * 11 + 5);
+        const h3 = hash2D(gx + 41, gz - 97);
+        const x = gx * e.step + (h2 - 0.5) * jitter;
+        const z = gz * e.step + (h3 - 0.5) * jitter;
+        if (x < e.bb.minX || x > e.bb.maxX || z < e.bb.minZ || z > e.bb.maxZ) continue;
+        if (!pointInPoly(x, z, e.ring)) continue;
+        if (!isInsidePlinth(x, z, -20)) continue;
+        if (inWater(x, z) || nearRoad(x, z) || inBuilding(x, z)) continue;
+        if (isGushanParkCrafted(x, z)) continue;
+        if (isInSelfLandscapedZone(x, z) || isNearHeroCorner(x, z)) continue;
+        if (getLandmarkExclusionZone(x, z)) continue;
+        const r = h1 / e.prob;
+        const species = r < 0.16 ? 'bauhinia' : r < 0.46 ? 'camphor' : r < 0.72 ? 'banyan' : 'green';
+        const t = { x, y: NaN, z, yaw: h3 * Math.PI * 2, scale: 0.85 + h2 * 0.5, curbH: 0 };
+        const bucket = getBucket(x, z);
+        if (species === 'bauhinia') bucket.bauhiniaTrees.push(t);
+        else bucket.greenTrees.push({ ...t, species });
+        count++;
+        placed++;
+      }
     }
   }
 }
@@ -3869,11 +4110,12 @@ function* streetChunkSteps(arg0, arg1, arg2, arg3, arg4) {
   }
   const libMatSet = collectLibraryMaterialSet(materials);
 
-  // 1. 启动阶段纯数学索引全城 7.4km 路边分块 + 纯代码日漫市政街景骨骼（红绿灯/蓝龙门/公交亭/白蓝护栏/新海诚电杆与天际线）
+  // 1. 启动阶段纯数学索引全城 8.0km 路边分块 + 纯代码日漫市政街景骨骼（红绿灯/蓝龙门/公交亭/白蓝护栏/新海诚电杆与天际线）
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const roadsideBuckets = yield* buildCityRoadsideChunkIndex(geometryData, mapCtx, roadShared, guard);
   yield* addPlazaScatter(roadsideBuckets, geometryData, urbanData);
   addRiversidePromenade(roadsideBuckets, geometryData, mapCtx);
+  addCityParkTrees(roadsideBuckets, geometryData);
   const municipalBuckets = yield* buildAnimeMunicipalChunkIndex(geometryData, mapCtx, roadShared, guard);
   clearArcadePaths(geometryData?.roads, roadsideBuckets, municipalBuckets);
   const indexBuildMs = typeof performance !== 'undefined' ? Number((performance.now() - t0).toFixed(1)) : 0;

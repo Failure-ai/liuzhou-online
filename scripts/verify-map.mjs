@@ -38,7 +38,8 @@ function projections() {
       assert.ok(Math.abs((x - view.cx) * view.scale) < width / 2);
       assert.ok(Math.abs((z - view.cz) * view.scale) < height / 2);
     }
-    const zoom = zoomAtlasAt(view, width, height, width * 0.63, height * 0.4, view.scale * 5);
+    // 14.8km × 10.0km 底座下 5× 在窄竖屏会触到平移夹紧，改用 6× 验证纯缩放指下坐标不变。
+    const zoom = zoomAtlasAt(view, width, height, width * 0.63, height * 0.4, view.scale * 6);
     assert.ok(Math.abs(zoom.cx + width * 0.13 / zoom.scale - (view.cx + width * 0.13 / view.scale)) < 0.001);
     assert.ok(Math.abs(zoom.cz - height * 0.1 / zoom.scale - (view.cz - height * 0.1 / view.scale)) < 0.001);
     assert.deepEqual(zoomAtlasAt(zoom, width, height, 0, 0, 0), view);
@@ -117,7 +118,7 @@ function junctions() {
     [{ bridge: true }], [{}, { tunnel: true }], [{ layer: 1 }, { layer: 1 }], [{}, { layer: -1 }],
     [{ kind: 'service' }], [{ kind: 'primary' }, { kind: 'primary' }], [{}, {}, { isPointInWater: () => true }],
     [{ path: [[-40, -16], [40, 16]] }, { path: [[-40, 0], [40, 0]] }],
-    [{ path: [[5600, 0], [6000, 0]] }, { path: [[5800, -40], [5800, 40]] }],
+    [{ path: [[PLINTH_BOUNDS.maxX + 800, 0], [PLINTH_BOUNDS.maxX + 1200, 0]] }, { path: [[PLINTH_BOUNDS.maxX + 1000, -40], [PLINTH_BOUNDS.maxX + 1000, 40]] }],
   ]) {
     const nav = roadPair(...pair);
     try { assert.equal(nav.getStats().groundJunctions, 0); }

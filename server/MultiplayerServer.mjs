@@ -326,7 +326,7 @@ function isOtherworldWindow(nowMs = Date.now()) {
   return m >= 0 && m < 8;
 }
 
-const COORD_LIMIT_XZ = 4500;
+const COORD_LIMIT_XZ = 11800;
 const COORD_MIN_Y = -50;
 const COORD_MAX_Y = 600;
 
@@ -5415,8 +5415,6 @@ export function createMultiplayerServer({
         const reqHost = String(req.headers?.host || '').trim().toLowerCase();
         if (
           (reqHost && originHost === reqHost) ||
-          originHostname === 'liuzhou545000.com' ||
-          originHostname === 'www.liuzhou545000.com' ||
           originHostname === 'localhost' ||
           originHostname === '127.0.0.1' ||
           originHostname === '::1' ||

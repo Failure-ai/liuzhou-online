@@ -8,30 +8,7 @@ import { escapeHtml, sanitizeUrl } from './SafeDom.js';
  * - 时段与画质档位统一收纳于「画质与设置」抽屉内
  */
 
-const TITLE_VIDEO_PATH = '/public/video/title-aerial-loop.mp4?v=midnight-ow-2';
 const TITLE_POSTER_PATH = '/public/video/title-aerial-poster.webp?v=midnight-ow-2';
-
-function shouldUseStaticTitleCover() {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  try {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return true;
-  } catch {
-    // ignore matchMedia error
-  }
-  const ua = navigator.userAgent || '';
-  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|HarmonyOS|Mobile|Tablet/i.test(ua)) {
-    return true;
-  }
-  if ((navigator.maxTouchPoints || 0) > 1 && /Macintosh/i.test(ua)) {
-    return true;
-  }
-  const shortEdge = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-  const coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
-  if (shortEdge > 0 && shortEdge <= 820 && ((navigator.maxTouchPoints || 0) > 0 || coarse)) {
-    return true;
-  }
-  return false;
-}
 
 const TOD_OPTIONS = [
   { id: 'day', label: '晴昼', en: 'DAY' },
@@ -97,12 +74,11 @@ const CSS = `
 }
 #title-screen.ts-leaving .ts-foot{opacity:0;transform:translateY(10px)}
 
-/* 标题页实机航拍循环视频背景（硬件解码，0 显卡 3D 渲染开销，低配机 60fps 丝滑） */
+/* 标题页实机航拍静态封面背景 */
 .ts-bg-media{
   position:absolute;inset:0;overflow:hidden;pointer-events:none;
   background:#08102b;
 }
-.ts-bg-video,
 .ts-bg-poster{
   position:absolute;inset:0;width:100%;height:100%;
   object-fit:cover;object-position:center;
@@ -383,6 +359,13 @@ const CSS = `
 }
 .ts-about-card small{display:block;font-size:10px;font-weight:800;color:#677384;letter-spacing:.1em}
 .ts-about-card b{display:block;margin-top:3px;font-size:13px;font-weight:800;color:#14181f}
+.ts-about-link{
+  color:#14181f;font-weight:800;text-decoration:none;
+  border-bottom:1.5px solid #ccf73a;padding-bottom:1px;
+  transition:background .15s ease;
+}
+.ts-about-link:hover{background:#ccf73a55}
+.ts-about-link:focus-visible{outline:2px solid #14181f;outline-offset:2px;border-radius:3px}
 
 /* 底部清爽悬浮坐标栏 */
 .ts-foot{
@@ -466,8 +449,6 @@ export function createStartMenu({
 
   const posterUrl = sanitizeUrl(assetUrl(TITLE_POSTER_PATH), { allowDataImage: false, fallback: '' });
   const posterOriginUrl = originAssetUrl(TITLE_POSTER_PATH);
-  const videoOriginUrl = originAssetUrl(TITLE_VIDEO_PATH);
-  const useStaticCover = shouldUseStaticTitleCover();
   const safePosterAttr = escapeHtml(posterUrl);
   const root = document.createElement('div');
   root.id = 'title-screen';
@@ -475,11 +456,7 @@ export function createStartMenu({
   root.hidden = true;
   root.innerHTML = `
     <div class="ts-bg-media" aria-hidden="true" style="background:#08102b${safePosterAttr ? ` url('${safePosterAttr}') center / cover no-repeat` : ''}">
-      ${
-        useStaticCover
-          ? `<img class="ts-bg-poster" src="${safePosterAttr}" alt="" decoding="async" fetchpriority="high" />`
-          : `<video class="ts-bg-video" muted loop playsinline preload="none" poster="${safePosterAttr}"></video>`
-      }
+      <img class="ts-bg-poster" src="${safePosterAttr}" alt="" decoding="async" fetchpriority="high" />
     </div>
     <div class="ts-shade"></div>
 
@@ -522,7 +499,7 @@ export function createStartMenu({
         <i class="ts-bar"></i><span>画质与设置</span><small>SETTINGS</small>
       </button>
       <div class="ts-small-row">
-        <button type="button" class="ts-small" data-action="about">关于网上柳州</button>
+        <button type="button" class="ts-small" data-action="about">关于二改网上柳州</button>
         <button type="button" class="ts-small" data-action="login" data-ts-login-small hidden>账号登录</button>
         <button type="button" class="ts-small" data-action="aerial"${creatorMode ? '' : ' hidden'}>自由航拍 F2</button>
       </div>
@@ -567,16 +544,17 @@ export function createStartMenu({
 
     <aside class="ts-drawer" data-drawer="about" hidden>
       <div class="ts-drawer-hd">
-        <div><h3>关于网上柳州</h3><small>LIUZHOU 3D SANDBOX</small></div>
+        <div><h3>关于网上柳州</h3><small>LIUZHOU 3D SANDBOX / COMMUNITY EDITION</small></div>
         <button type="button" class="ts-close" data-close-drawer title="关闭">×</button>
       </div>
       <div class="ts-drawer-body">
-        <p class="ts-about-p">《网上柳州》是一座基于柳州实测地理数据构建的 3D 城邦自由漫游沙盒，囊括百里柳江九座跨江大桥、风情港音乐喷泉、窑埠古镇、东门城楼、五星步行街与马鞍山观景台等核心地标；支持步行、柳快送电动车与中国左舵 Toyota Trueno AE86 跑车自由切换，配备 L 键跳灯、X 键双闪警示灯（车内/车外停靠均可开关）与下车保持启动亮灯状态，方便随时车外合影拍摄。</p>
+        <p class="ts-about-p">本作是基于《网上柳州》开源项目的社区二次开发版本，由<a class="ts-about-link" href="https://github.com/tiancaixiexiong1997/liuzhou-online" target="_blank" rel="noopener noreferrer">@阿雄爱折腾</a>以 MIT 协议开放原始代码，我在其基础上继续扩建城市。目前在东侧山脊新增<b>古亭山</b>片区；其他地区正在缓慢扩建中，不用敬请期待。</p>
+        <p class="ts-about-note">地形与路网取自互联网上公开、可查询与可下载的开放地理数据，<b>未进行实地取景、测绘或航拍</b>；山体高度、建筑体量与街区细节均为艺术化近似处理，与真实地理位置和比例存在偏差，画面仅作游戏场景示意。</p>
         <div class="ts-about-meta">
-          <div class="ts-about-card"><small>COORDINATES</small><b>24.32° N · 109.41° E</b></div>
-          <div class="ts-about-card"><small>LANDMARKS</small><b>9 大核心地标 · 9 座跨江桥</b></div>
-          <div class="ts-about-card"><small>VEHICLES</small><b>左舵 AE86 跑车 · 柳快送电车</b></div>
-          <div class="ts-about-card"><small>LIGHTS &amp; CO-OP</small><b>L 跳灯 · X 双闪 · 下车保灯合影</b></div>
+          <div class="ts-about-card"><small>EDITION</small><b>社区二改版 · 更新</b></div>
+          <div class="ts-about-card"><small>NEW TERRITORY</small><b>古亭山 · 东侧</b></div>
+          <div class="ts-about-card"><small>IN PROGRESS</small><b>柳东新区 · 扩建中</b></div>
+          <div class="ts-about-card"><small>DATA SOURCE</small><b>开放地理数据 · 非实测</b></div>
         </div>
       </div>
     </aside>
@@ -590,7 +568,6 @@ export function createStartMenu({
   document.body.appendChild(root);
 
   const $ = (s) => root.querySelector(s);
-  const bgVideo = $('.ts-bg-video');
   let authOverlayOpen = false;
   let isCreator = Boolean(creatorMode);
   const aerialBtn = $('[data-action="aerial"]');
@@ -812,40 +789,6 @@ export function createStartMenu({
     });
   }
 
-  function attachAndPlayVideo() {
-    if (useStaticCover || !bgVideo) return;
-    if (!bgVideo.dataset.originFbWired) {
-      bgVideo.dataset.originFbWired = '1';
-      bgVideo.addEventListener('error', () => {
-        if (bgVideo.dataset.originFb) return;
-        const curSrc = bgVideo.getAttribute('src') || '';
-        if (!curSrc || curSrc === videoOriginUrl) return;
-        bgVideo.dataset.originFb = '1';
-        bgVideo.poster = posterOriginUrl;
-        bgVideo.setAttribute('src', videoOriginUrl);
-        bgVideo.load();
-        bgVideo.muted = true;
-        bgVideo.play().catch(() => {});
-      });
-    }
-    const videoUrl = bgVideo.dataset.originFb ? videoOriginUrl : assetUrl(TITLE_VIDEO_PATH);
-    if (bgVideo.getAttribute('src') !== videoUrl) {
-      bgVideo.setAttribute('src', videoUrl);
-      bgVideo.load();
-    }
-    bgVideo.muted = true;
-    bgVideo.play().catch(() => {});
-  }
-
-  function stopAndUnloadVideo() {
-    if (!bgVideo) return;
-    bgVideo.pause();
-    if (bgVideo.hasAttribute('src') || bgVideo.src) {
-      bgVideo.removeAttribute('src');
-      bgVideo.load();
-    }
-  }
-
   function show() {
     clearTimeout(leavingTimer);
     visible = true;
@@ -857,7 +800,6 @@ export function createStartMenu({
     });
     sync();
     root.hidden = false;
-    attachAndPlayVideo();
     requestAnimationFrame(() => {
       if (visible) root.classList.remove('ts-hidden');
     });
@@ -869,12 +811,10 @@ export function createStartMenu({
     openPanel = null;
     root.classList.add('ts-leaving', 'ts-hidden');
     root.classList.remove('ts-auth-open');
-    stopAndUnloadVideo();
     clearTimeout(leavingTimer);
     leavingTimer = setTimeout(() => {
       if (!visible) {
         root.hidden = true;
-        stopAndUnloadVideo();
       }
     }, 440);
   }
@@ -903,7 +843,6 @@ export function createStartMenu({
     element: root,
     destroy() {
       clearTimeout(leavingTimer);
-      stopAndUnloadVideo();
       window.removeEventListener('keydown', onKeyDown);
       root.remove();
     },

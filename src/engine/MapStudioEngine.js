@@ -993,7 +993,7 @@ export class MapStudioEngine {
     this.canvas = canvas;
     this._options = options && typeof options === 'object' ? options : {};
 
-    // 1. 平台与初始画质档位判定（手机默认 mobile、iPadOS/平板默认 balanced、PC 默认 high 100% 保持原画质）
+    // 1. 平台与初始画质档位判定（默认「均衡」balanced，用户可在启动菜单/设置中切换流畅或极致）
     const platform = detectClientPlatform();
     this._platform = platform;
     this._isIPad = platform.isIPad;

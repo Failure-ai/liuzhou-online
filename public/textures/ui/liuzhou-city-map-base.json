@@ -3,31 +3,31 @@
   "scheme": "scheme-a",
   "bounds": {
     "minX": -3200,
-    "maxX": 4200,
+    "maxX": 11600,
     "minZ": -4000,
-    "maxZ": 2000
+    "maxZ": 6000
   },
   "counts": {
-    "buildings": 17502,
-    "roads": 2146,
-    "parks": 609,
-    "waters": 42
+    "buildings": 40148,
+    "roads": 3122,
+    "parks": 649,
+    "waters": 73
   },
   "variants": {
     "mobile": {
       "url": "/public/textures/ui/liuzhou-city-map-base-2048.webp",
       "width": 2048,
-      "height": 1661,
-      "S": 0.27675675675675676,
-      "bytes": 572394,
+      "height": 1384,
+      "S": 0.13837837837837838,
+      "bytes": 516270,
       "quality": 0.9
     },
     "desktop": {
       "url": "/public/textures/ui/liuzhou-city-map-base-4096.webp",
       "width": 4096,
-      "height": 3322,
-      "S": 0.5535135135135135,
-      "bytes": 1182536,
+      "height": 2768,
+      "S": 0.27675675675675676,
+      "bytes": 1310824,
       "quality": 0.88
     }
   }

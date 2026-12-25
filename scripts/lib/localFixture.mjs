@@ -117,6 +117,10 @@ export async function withLocalServer(run, { coinCost = 50, perUserLimit = 1, o2
       }
     }
     await rm(dataDir, { recursive: true, force: true });
-    if (server?.pid) assert.equal(server.exitCode, 0, '临时服务异常退出');
+    if (server?.pid) {
+      // Windows 不支持 SIGTERM 信号处理，清理阶段会被直接终止并返回 signalCode
+      const normalExit = server.exitCode === 0 || (process.platform === 'win32' && server.exitCode === null && server.signalCode === 'SIGTERM');
+      assert.ok(normalExit, '临时服务异常退出');
+    }
   }
 }

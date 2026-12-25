@@ -1,11 +1,10 @@
 /**
  * Module 2: 《网上柳州》晴空漫画实时热力图 (Anime Open-World Illustrated Atlas Heatmap)
- * Visual language matches src/ui/CityMapRenderer.js:
- * - Sunlit cloud-cream land (#f5f7f3) + karst hill sage contours + crisp drafting grid
- * - Vivid Liujiang sky-turquoise water (#7cd4f0 / #bfe9f7 shallow rim) + bold 2.5px #14181f comic riverbanks
- * - White-deck cross-river bridges with ink outlines + comic capsule landmarks + coral-amber heat clouds
+ * 底图与 src/ui/CityMapRenderer.js 共用同一份烘焙的 2D 城市底图（含东扩古亭山、南扩阳和片区），
+ * 坐标范围跟随 src/map/MapBounds.js 的 PLINTH_BOUNDS，叠加朝霞热力云、市民点位与地标标注。
  */
 import { api } from '../api.js';
+import { PLINTH_BOUNDS } from '../../map/MapBounds.js';
 import {
   citizenKbd,
   confirmDialog,
@@ -16,51 +15,32 @@ import {
   toast,
 } from '../ui.js';
 
-const MAP_BOUNDS = { minX: -3200, maxX: 3200, minZ: -2400, maxZ: 2400 };
-
-// Real downsampled Liujiang peninsula main U-bend river polygon (collapsed southwest creek trimmed for crisp comic contour)
-const LIUJIANG_RIVER_POLY = [
-  [-4800, -4800], [-3476, -4590], [-1721, -3616], [-1479, -2893], [-1452, -1460],
-  [-1372, -314], [-1125, 298], [-875, 501], [-458, 529], [-164, 475],
-  [141, 271], [430, -40], [492, -205], [345, -996], [149, -2343],
-  [125, -2859], [318, -4006], [869, -4560], [656, -3571], [609, -2958],
-  [620, -2638], [695, -2045], [876, -1278], [949, -945], [1015, -584],
-  [870, -183], [805, -65], [640, 218], [537, 533], [192, 749],
-  [24, 772], [-169, 803], [-557, 791], [-929, 807], [-1078, 776],
-  [-1161, 775], [-1654, 309], [-1783, 91],
-  [-2030, -1290], [-1860, -2170], [-1944, -3071], [-2747, -3546],
-];
-
-// Iconic karst hills / scenic parks matching Liuzhou geography
-const KARST_HILLS = [
-  { x: -270, z: 1410, rx: 320, rz: 220, rot: -0.2 },  // 马鞍山
-  { x: 180, z: 1120, rx: 210, rz: 165, rot: 0.25 },   // 鱼峰山
-  { x: 890, z: 340, rx: 240, rz: 170, rot: -0.35 },   // 蟠龙山
-  { x: -1020, z: -1650, rx: 310, rz: 210, rot: 0.15 }, // 雀儿山公园
-  { x: 2050, z: -1720, rx: 290, rz: 220, rot: -0.1 }, // 莲花山脉
-];
-
-const MAJOR_BRIDGES = [
-  { name: '文惠桥', x1: 60, z1: 310, x2: 330, z2: 675, dy: 14, dx: 20 },
-  { name: '柳江大桥', x1: -430, z1: 495, x2: -450, z2: 830, dy: 18, dx: -4 },
-  { name: '红光大桥', x1: -1020, z1: 440, x2: -1050, z2: 810, dy: 14, dx: -16 },
-  { name: '广雅大桥', x1: -1860, z1: -260, x2: -1350, z2: -220, dy: -6, dx: 0 },
-  { name: '文昌大桥', x1: 310, z1: -960, x2: 960, z2: -940, dy: -6, dx: 0 },
-  { name: '壶东大桥', x1: 120, z1: -2260, x2: 720, z2: -2150, dy: -5, dx: -10 },
-  { name: '壶西大桥', x1: -1950, z1: -2060, x2: -1410, z2: -2060, dy: -6, dx: 0 },
-];
+const MAP_BOUNDS = {
+  minX: PLINTH_BOUNDS.minX,
+  maxX: PLINTH_BOUNDS.maxX,
+  minZ: PLINTH_BOUNDS.minZ,
+  maxZ: PLINTH_BOUNDS.maxZ,
+};
+const CITY_MAP_IMAGE_URL = '/public/textures/ui/liuzhou-city-map-base-2048.webp';
 
 const LANDMARKS = [
-  { name: '地王 / 五星', x: -490, z: -320, major: true, side: 'right' },
-  { name: '风情港', x: -450, z: 435, major: true, side: 'top' },
-  { name: '窑埠古镇', x: 1120, z: -560, major: true, side: 'right' },
-  { name: '万象城', x: 2560, z: -1040, major: true, side: 'left' },
-  { name: '东门城楼', x: 48, z: 220, major: false, side: 'top' },
-  { name: '青云早市', x: -810, z: 195, major: false, side: 'left' },
-  { name: '马鞍山', x: -270, z: 1410, major: false, side: 'right' },
-  { name: '柳州文庙', x: 610, z: 530, major: false, side: 'right' },
-  { name: '工业博物馆', x: 1320, z: -960, major: false, side: 'right' },
-  { name: '白沙方向 ↑', x: 960, z: -2220, major: false, side: 'right' },
+  { name: '地王 / 五星', x: -501, z: -814.5, major: true, side: 'left' },
+  { name: '风情港', x: -479, z: 450, major: true, side: 'left' },
+  { name: '窑埠古镇', x: 1092, z: -337, major: true, side: 'right' },
+  { name: '万象城', x: 3461, z: -1040, major: true, side: 'right' },
+  { name: '古亭 · 鼓山公园', x: 7382, z: 613, major: true, side: 'right' },
+  { name: '东门城楼', x: 48, z: 226, major: false, side: 'right' },
+  { name: '青云早市', x: -860, z: 240, major: false, side: 'top' },
+  { name: '柳州文庙', x: 608, z: 507, major: false, side: 'bottom' },
+  { name: '工业博物馆', x: 1317, z: -842, major: false, side: 'top' },
+  { name: '马鞍山', x: -280, z: 1440, major: false, side: 'left' },
+  { name: '萝卜洲', x: 572, z: -1540, major: false, side: 'right' },
+  { name: '柳宗元雕像', x: 3930, z: 108, major: false, side: 'left' },
+  { name: '静兰梦田湾露营地', x: 5393, z: 399, major: false, side: 'top' },
+  { name: '静兰大桥', x: 5542, z: 655, major: false, side: 'left' },
+  { name: '阳和立交', x: 6480, z: 1248, major: false, side: 'right' },
+  { name: '三门江隧道', x: 9761, z: -3080, major: false, side: 'left' },
+  { name: '白沙大桥', x: 764, z: -3720, major: false, side: 'right' },
 ];
 
 function drawRoundRect(g, x, y, w, h, r) {
@@ -84,6 +64,23 @@ export function mountHeatmapView(container, ctx) {
   let paused = false;
   let pollTimer = null;
   let lastUpdatedAt = 0;
+  let baseMapImg = null;
+  let baseMapReady = false;
+
+  function ensureBaseMap() {
+    if (baseMapImg) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      baseMapReady = true;
+      if (!disposed) drawMap();
+    };
+    img.onerror = () => {
+      baseMapImg = null;
+    };
+    img.src = CITY_MAP_IMAGE_URL;
+    baseMapImg = img;
+  }
 
   container.innerHTML = `
     <div class="stack">
@@ -181,10 +178,9 @@ export function mountHeatmapView(container, ctx) {
   }
 
   function worldToScreen(x, z, w, h) {
-    const pad = 26;
     const nx = (x - MAP_BOUNDS.minX) / (MAP_BOUNDS.maxX - MAP_BOUNDS.minX);
     const nz = (z - MAP_BOUNDS.minZ) / (MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ);
-    return [pad + nx * (w - pad * 2), pad + nz * (h - pad * 2)];
+    return [nx * w, nz * h];
   }
 
   function drawMap() {
@@ -201,165 +197,36 @@ export function mountHeatmapView(container, ctx) {
 
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 
-    // 1. Sunlit Cloud-Cream Land Base (matching CityMapRenderer.js Scheme A)
+    // 1. 预烘焙 2D 城市底图（与 M 键大地图同一份，覆盖 X[-3200..11600] / Z[-4000..6000]）
     g.fillStyle = isDark ? '#151d2b' : '#f8fafc';
     g.fillRect(0, 0, w, h);
-
-    // Subtle sunlit radial glow over central peninsula
-    const glow = g.createRadialGradient(w * 0.48, h * 0.44, 24, w * 0.48, h * 0.44, w * 0.56);
-    glow.addColorStop(0, isDark ? 'rgba(204, 247, 58, 0.05)' : 'rgba(204, 247, 58, 0.12)');
-    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, w, h);
-
-    // 2. Karst Hills / Park Contours (马鞍山 / 鱼峰山 / 蟠龙山 / 雀儿山)
-    const scaleX = (w - 52) / (MAP_BOUNDS.maxX - MAP_BOUNDS.minX);
-    const scaleZ = (h - 52) / (MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ);
-    for (const hill of KARST_HILLS) {
-      const [hx, hy] = worldToScreen(hill.x, hill.z, w, h);
-      const rx = hill.rx * scaleX;
-      const rz = hill.rz * scaleZ;
-      g.save();
-      g.translate(hx, hy);
-      g.rotate(hill.rot);
-      g.beginPath();
-      g.ellipse(0, 0, rx, rz, 0, 0, Math.PI * 2);
-      g.fillStyle = isDark ? 'rgba(0, 184, 148, 0.14)' : '#ddf1d0';
-      g.fill();
-      g.strokeStyle = isDark ? 'rgba(0, 184, 148, 0.30)' : 'rgba(104, 152, 92, 0.32)';
-      g.lineWidth = 1.4;
-      g.stroke();
-
-      g.beginPath();
-      g.ellipse(0, 0, rx * 0.62, rz * 0.62, 0, 0, Math.PI * 2);
-      g.fillStyle = isDark ? 'rgba(0, 184, 148, 0.18)' : '#c7e8b6';
-      g.fill();
-      g.strokeStyle = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.68)';
-      g.lineWidth = 1.2;
-      g.stroke();
-      g.restore();
+    if (baseMapReady && baseMapImg) {
+      g.drawImage(baseMapImg, 0, 0, w, h);
+      if (isDark) {
+        g.fillStyle = 'rgba(12, 18, 30, 0.46)';
+        g.fillRect(0, 0, w, h);
+      }
+    } else {
+      // 底图尚未加载完成时绘制淡坐标网格占位
+      g.strokeStyle = isDark ? 'rgba(204, 247, 58, 0.08)' : 'rgba(20, 24, 31, 0.065)';
+      g.lineWidth = 1;
+      for (let x = MAP_BOUNDS.minX; x <= MAP_BOUNDS.maxX; x += 800) {
+        const [sx] = worldToScreen(x, 0, w, h);
+        g.beginPath();
+        g.moveTo(sx, 0);
+        g.lineTo(sx, h);
+        g.stroke();
+      }
+      for (let z = MAP_BOUNDS.minZ; z <= MAP_BOUNDS.maxZ; z += 800) {
+        const [, sy] = worldToScreen(0, z, w, h);
+        g.beginPath();
+        g.moveTo(0, sy);
+        g.lineTo(w, sy);
+        g.stroke();
+      }
     }
 
-    // 3. Crisp Anime Drafting Coordinate Grid (every 800m)
-    g.strokeStyle = isDark ? 'rgba(204, 247, 58, 0.08)' : 'rgba(20, 24, 31, 0.065)';
-    g.lineWidth = 1;
-    for (let x = -3200; x <= 3200; x += 800) {
-      const [sx] = worldToScreen(x, 0, w, h);
-      g.beginPath();
-      g.moveTo(sx, 0);
-      g.lineTo(sx, h);
-      g.stroke();
-    }
-    for (let z = -2400; z <= 2400; z += 800) {
-      const [, sy] = worldToScreen(0, z, w, h);
-      g.beginPath();
-      g.moveTo(0, sy);
-      g.lineTo(w, sy);
-      g.stroke();
-    }
-
-    // 4. Liujiang U-Bend River Polygon (Vivid Sky-Turquoise + Bold 2.5px Ink Comic Riverbanks!)
-    const traceRiver = (ox = 0, oy = 0) => {
-      g.beginPath();
-      LIUJIANG_RIVER_POLY.forEach(([rx, rz], idx) => {
-        const [sx, sy] = worldToScreen(rx, rz, w, h);
-        if (idx === 0) g.moveTo(sx + ox, sy + oy);
-        else g.lineTo(sx + ox, sy + oy);
-      });
-      g.closePath();
-    };
-
-    g.save();
-    // Soft hard-offset comic drop shadow under river channel
-    traceRiver(3, 3);
-    g.fillStyle = isDark ? 'rgba(0, 0, 0, 0.35)' : 'rgba(20, 24, 31, 0.10)';
-    g.fill();
-
-    // Shallow bank outer water fill
-    traceRiver();
-    g.fillStyle = isDark ? '#1c4d66' : '#bfe9f7';
-    g.fill();
-
-    // Inner deep sky-turquoise channel clipped inside river
-    g.save();
-    traceRiver();
-    g.clip();
-    traceRiver();
-    g.fillStyle = isDark ? '#277092' : '#7cd4f0';
-    g.fill();
-    // Shallow edge inner highlight stroke
-    g.strokeStyle = isDark ? '#3a91b8' : '#bfe9f7';
-    g.lineWidth = 10;
-    g.stroke();
-
-    // Tilted river watermarks matching CityMapRenderer.js
-    g.fillStyle = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.62)';
-    g.font = 'italic 900 12px "Barlow Condensed", "PingFang SC", sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    for (const wm of [
-      { x: 560, z: -1580, angle: -1.42, text: '柳 江 · LIUJIANG' },
-      { x: -1680, z: -1100, angle: 1.48, text: '柳 江 · LIUJIANG' },
-      { x: -340, z: 660, angle: 0.02, text: '百 里 柳 江' },
-    ]) {
-      const [wx, wy] = worldToScreen(wm.x, wm.z, w, h);
-      g.save();
-      g.translate(wx, wy);
-      g.rotate(wm.angle);
-      g.fillText(wm.text, 0, 0);
-      g.restore();
-    }
-    g.restore();
-
-    // Bold 2.5px #14181f Comic Ink Riverbanks
-    traceRiver();
-    g.strokeStyle = isDark ? '#ccf73a' : '#14181f';
-    g.lineWidth = 2.5;
-    g.lineJoin = 'round';
-    g.stroke();
-    g.restore();
-
-    // 5. Major Cross-River Bridges (White deck + crisp #14181f comic outline)
-    g.save();
-    g.lineCap = 'round';
-    for (const br of MAJOR_BRIDGES) {
-      const [x1, y1] = worldToScreen(br.x1, br.z1, w, h);
-      const [x2, y2] = worldToScreen(br.x2, br.z2, w, h);
-      g.strokeStyle = '#14181f';
-      g.lineWidth = 7;
-      g.beginPath();
-      g.moveTo(x1, y1);
-      g.lineTo(x2, y2);
-      g.stroke();
-
-      g.strokeStyle = '#ffffff';
-      g.lineWidth = 3.2;
-      g.beginPath();
-      g.moveTo(x1, y1);
-      g.lineTo(x2, y2);
-      g.stroke();
-
-      // Compact bridge label pill
-      const mx = (x1 + x2) / 2 + (br.dx || 0);
-      const my = (y1 + y2) / 2 + (br.dy || 0);
-      g.font = '800 9.5px "DM Sans", "PingFang SC", sans-serif';
-      const tw = g.measureText(br.name).width;
-      const pw = tw + 10;
-      const ph = 15;
-      drawRoundRect(g, mx - pw / 2, my - ph / 2, pw, ph, 4);
-      g.fillStyle = isDark ? '#181f2b' : 'rgba(255, 255, 255, 0.94)';
-      g.fill();
-      g.strokeStyle = isDark ? '#7cd4f0' : '#14181f';
-      g.lineWidth = 1.2;
-      g.stroke();
-      g.fillStyle = isDark ? '#f4f6f9' : '#14181f';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(br.name, mx, my + 0.5);
-    }
-    g.restore();
-
-    // 6. Heatmap Density Overlay (Vibrant Coral -> Amber -> Lime clouds on sunlit canvas)
+    // 2. Heatmap Density Overlay (Vibrant Coral -> Amber -> Lime clouds on sunlit canvas)
     const positioned = players.filter((p) => p.hasPosition !== false && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.z)));
     if (showHeat && positioned.length > 0) {
       g.save();
@@ -394,6 +261,9 @@ export function mountHeatmapView(container, ctx) {
       } else if (lm.side === 'top') {
         bx = sx - pw / 2;
         by = sy - ph - 9;
+      } else if (lm.side === 'bottom') {
+        bx = sx - pw / 2;
+        by = sy + 9;
       }
 
       // Hard comic offset shadow
@@ -493,16 +363,16 @@ export function mountHeatmapView(container, ctx) {
 
     // Top-left Atlas Stamp & Top-right Coordinate Bounds Capsule
     g.save();
-    drawRoundRect(g, 14, 12, 162, 26, 8);
+    drawRoundRect(g, 14, 12, 180, 26, 8);
     g.fillStyle = '#14181f';
     g.fill();
     g.fillStyle = '#ccf73a';
     g.font = '900 11px "DM Sans", "PingFang SC", sans-serif';
     g.textAlign = 'left';
     g.textBaseline = 'middle';
-    g.fillText('桂B · 百里柳江实景热力', 24, 25.5);
+    g.fillText('桂B · 柳州全城实景热力', 24, 25.5);
 
-    const boundsTxt = 'X[-3200..3200] Z[-2400..2400]';
+    const boundsTxt = `X[${MAP_BOUNDS.minX}..${MAP_BOUNDS.maxX}] Z[${MAP_BOUNDS.minZ}..${MAP_BOUNDS.maxZ}]`;
     g.font = '800 10.5px ui-monospace, monospace';
     const bw = g.measureText(boundsTxt).width + 18;
     drawRoundRect(g, w - bw - 14, 12, bw, 24, 7);
@@ -697,6 +567,7 @@ export function mountHeatmapView(container, ctx) {
   const onResize = () => drawMap();
   window.addEventListener('resize', onResize);
 
+  ensureBaseMap();
   loadPlayers();
   pollTimer = setInterval(() => {
     if (!paused) loadPlayers();

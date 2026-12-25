@@ -10,6 +10,7 @@ import { FISHING_SPOTS } from '../../src/game/fishing/FishingPlan.js';
 import { POOL_HALLS } from '../../src/map/CityVenueMasterPlan.js';
 import { bridgePlaces } from '../../src/ui/CityAtlas.js';
 import { DEFAULT_LIUJIANG_BRIDGES } from '../../src/ui/CityMapRenderer.js';
+import { PLINTH_BOUNDS } from '../../src/map/MapBounds.js';
 
 const executablePath = [
   process.env.CHROME_PATH,
@@ -247,7 +248,7 @@ async function cityView(page, check, shot) {
   await page.waitForFunction(() => {
     const { engine: e } = window.__MAP_STUDIO__;
     return e.materials.mode === 'clay' && e.scene.fog.near > e.camera.position.distanceTo(e.controls.target);
-  });
+  }, null, { timeout: 60000 });
   await shot('portrait-clay');
   const clay = await page.evaluate(() => {
     const e = window.__MAP_STUDIO__.engine;
@@ -341,7 +342,8 @@ async function exercise(fixture, browser, mobile, check) {
   });
   try {
     await page.goto(url + '/?autostart=1&quality=' + (mobile ? 'mobile' : 'high'), { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__MAP_STUDIO__?.ready, null, { timeout: 120000 });
+    // 扩容后的底座（14.8km × 10.0km，40,148 栋建筑 / 3,095 条道路）使本机软件渲染首帧耗时明显上升，放宽就绪等待。
+    await page.waitForFunction(() => window.__MAP_STUDIO__?.ready, null, { timeout: 240000 });
     // 风情港整点水柱会将静止玩家带离地面。只固定测试环境，原玩法另用碰撞回归覆盖。
     await page.evaluate(useGroundScene);
     await page.waitForFunction(() => window.__MAP_STUDIO__.player.grounded);
@@ -362,7 +364,7 @@ async function exercise(fixture, browser, mobile, check) {
     await page.waitForSelector(stage);
     await wait();
     const state = await page.evaluate(readAtlas);
-    const counts = await page.evaluate(() => {
+    const counts = await page.evaluate((bounds) => {
       const items = document.querySelector('[data-wmap-list]')._items;
       const all = {};
       for (const a of items) all[a.category] = (all[a.category] || 0) + 1;
@@ -370,9 +372,9 @@ async function exercise(fixture, browser, mobile, check) {
         all, unique: new Set(items.map((i) => i.key)).size,
         play:items.filter(i => i.category === 'play').map(i=>i.id),
         docks:items.filter(i=>i.isBoatDock).length, traps:items.filter(i=>i.isSpeedTrap).length,
-        inside: items.every((a) => a.x >= -3200 && a.x <= 4200 && a.z >= -4000 && a.z <= 2000),
+        inside: items.every((a) => a.x >= bounds.minX && a.x <= bounds.maxX && a.z >= bounds.minZ && a.z <= bounds.maxZ),
       };
-    });
+    }, PLINTH_BOUNDS);
     const keys = new Set(state.markers.flatMap((p) => p.keys));
     const venues = [ARCADE_MAP.id,'play-river-rush','liudong-shuttle', ...POOL_HALLS.map(p=>p.id),
       ...FISHING_SPOTS.map(p=>'fishing-spot-'+p.id)];

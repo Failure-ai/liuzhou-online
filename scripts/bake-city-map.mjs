@@ -10,11 +10,11 @@
  *
  * 功能：
  * - 启动临时本地静态服务器（绝不干扰端口 4300），在无头 Chromium 空白页中直接调用正式的
- *   CityMapRenderer.buildCityBaseMap() 对 17,502 栋建筑、路网、桥梁、柳江水系与喀斯特等高线
+ *   CityMapRenderer.buildCityBaseMap() 对 20,672 栋建筑、路网、桥梁、柳江水系与喀斯特等高线
  *   进行 100% 一致烘焙；
  * - 输出双分辨率 WebP 底图与元数据清单至 public/textures/ui/：
- *     - liuzhou-city-map-base-2048.webp（移动端 2048×1661，轻量低内存）
- *     - liuzhou-city-map-base-4096.webp（桌面端 4096×3322，全屏 M 大地图超清细节）
+ *     - liuzhou-city-map-base-2048.webp（移动端 2048×1384，轻量低内存）
+ *     - liuzhou-city-map-base-4096.webp（桌面端 4096×2768，全屏 M 大地图超清细节）
  *     - liuzhou-city-map-base.json（bounds / width / height / S / bytes 元数据）
  */
 

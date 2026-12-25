@@ -59,9 +59,9 @@ export function prepareRoadWorker(geometryData, buildingJob) {
     }
   };
   try {
-    const { roads, terrain, waters, waterY } = geometryData;
+    const { roads, terrain, waters, waterY, parks } = geometryData;
     allowWork(6000);
-    worker.postMessage({ world: { roads, terrain, waters, waterY }, sendLayout: !!buildingJob });
+    worker.postMessage({ world: { roads, terrain, waters, waterY, parks }, sendLayout: !!buildingJob });
   } catch {
     finish(null);
   }

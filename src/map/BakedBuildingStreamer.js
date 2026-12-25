@@ -27,7 +27,7 @@ import {
 /**
  * 网上柳州（LIUZHOU ONLINE）· 离线预烘焙建筑流式加载与移动端卸载引擎（BakedBuildingStreamer）
  *
- * - 第 0 帧即挂载全城 7.4km `FarLOD` 天际线，零空白、零卡顿；
+ * - 第 0 帧即挂载全城 8.0km `FarLOD` 天际线，零空白、零卡顿；
  * - 启动阶段仅并行预拉取玩家出生点周边 `1200m`（移动端 ~7–9 块）/ `2000m`（桌面端 ~16–20 块）精细瓦片；
  * - 漫游过程每 0.25s 增量流式拉取进入范围的瓦片（最大并发 2、每帧最多挂载 1 块，零掉帧尖峰）；
  * - 移动端独占内存卸载：离开玩家 `1950m` 以上的精细瓦片自动注销并 `geometry.dispose()`（保留 `FarLOD`），
@@ -242,7 +242,7 @@ export async function createBakedBuildingStreamer({
   }
   group.userData.renderedBuildingIndices = renderedBuildingIndices;
 
-  // 2) 第 0 帧即实例化全城 7.4km FarLOD 天际线
+  // 2) 第 0 帧即实例化全城 8.0km FarLOD 天际线
   const farLodMeshes = instantiateLzgMeshes(farLodRes.decoded, resolveMaterial);
   // 仅给远景包切换材质，共用原来的顶点、法线与索引。
   const distantMaterial = materialLib?.materials?.buildingFarVC;

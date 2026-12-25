@@ -1,6 +1,7 @@
 import { inLiudong, liudongPlace, LD_BOUNDS, plazaSurface, liudongFootprints } from '../landmarks/liudong/LiudongPlan.js';
 import { cityAreaAt, onLuobozhou, districtEntrances } from '../CityOrientation.js';
 import { sampleWenchangUnderpass } from '../layers/WenchangUnderpass.js';
+import { sampleTunnelSurface } from '../tunnels/SanmenjiangTunnel.js';
 import * as THREE from 'three';
 import {
   PLINTH_BOUNDS,
@@ -2225,6 +2226,8 @@ export function createWorldCollision({
   function sampleWalkableY(x, z, refY = null, opts = null) {
     const underpass = sampleWenchangUnderpass(x, z, mapCtx, refY);
     if (underpass) return underpass;
+    const tunnelSurface = sampleTunnelSurface(x, z, mapCtx, refY);
+    if (tunnelSurface) return tunnelSurface;
     const stepUp = opts && Number.isFinite(opts.stepUp) ? opts.stepUp : 1.35;
     const hasRef = Number.isFinite(refY);
     const res = sampleWalkablePoint(x, z, refY, hasRef, stepUp);

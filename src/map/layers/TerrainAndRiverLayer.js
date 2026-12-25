@@ -1754,16 +1754,46 @@ function buildStoneEmbankments(geometryData, mapCtx, materialLib) {
   const outlineSegs = [];
   const postMatrices = [];
 
+  const ringAreaOf = (r) => {
+    let a = 0;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], q = r[(i + 1) % r.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    return Math.abs(a) / 2;
+  };
+  // 主江 + 东南/东北干流（面积 > 50 万㎡）：全河段驳岸与两岸安全护栏
+  const riverEntries = [];
+  for (let wi = 0; wi < (geometryData.waters || []).length; wi++) {
+    const w = geometryData.waters[wi];
+    if (!w || !w.rings) continue;
+    for (let rIdx = 0; rIdx < w.rings.length; rIdx++) {
+      // 萝卜洲（waters[0] rIdx === 2）由 luobozhou-sunset-bar 接管自然沙滩与浅滩岸线
+      if (wi === 0 && rIdx === 2) continue;
+      const ring = w.rings[rIdx];
+      if (!ring || ring.length < 4) continue;
+      if (wi !== 0 && ringAreaOf(ring) <= 500000) continue;
+      riverEntries.push({ ring, isExtraRiver: wi !== 0 });
+    }
+  }
+
   const isOnPlinthBorder = (x, z) =>
     Math.abs(x - B.minX) < 1.0 ||
     Math.abs(x - B.maxX) < 1.0 ||
     Math.abs(z - B.minZ) < 1.0 ||
     Math.abs(z - B.maxZ) < 1.0;
+  const ringContains = (x, z, ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi) inside = !inside;
+    }
+    return inside;
+  };
 
-  for (let rIdx = 0; rIdx < mainRiver.rings.length; rIdx++) {
-    // 萝卜洲（rIdx === 2）由 luobozhou-sunset-bar 接管自然白沙滩、礁石岬角与亲水浅滩岸线，跳过市政混凝土驳岸与白护栏
-    if (rIdx === 2) continue;
-    const rawRing = mainRiver.rings[rIdx];
+  for (const riverEntry of riverEntries) {
+    const rawRing = riverEntry.ring;
+    const isExtraRiver = riverEntry.isExtraRiver;
     if (rawRing.length < 4) continue;
     const ring = clipPolygonToRect(rawRing, B);
     if (ring.length < 3) continue;
@@ -1809,7 +1839,10 @@ function buildStoneEmbankments(geometryData, mapCtx, materialLib) {
       let wz = dx / len;
       const midX = (p0.x + p1.x) * 0.5;
       const midZ = (p0.z + p1.z) * 0.5;
-      if (!mapCtx.isInRiver(midX + wx * 2.5, midZ + wz * 2.5)) {
+      const riverSideInside = isExtraRiver
+        ? ringContains(midX + wx * 2.5, midZ + wz * 2.5, rawRing)
+        : mapCtx.isInRiver(midX + wx * 2.5, midZ + wz * 2.5);
+      if (!riverSideInside) {
         wx = -wx;
         wz = -wz;
       }
@@ -1893,7 +1926,7 @@ function buildStoneEmbankments(geometryData, mapCtx, materialLib) {
         p1.x + wx * copOut, copTop1 + 0.03, p1.z + wz * copOut
       );
 
-      // 3) 滨江平缓亲水步道护栏与石砌望柱（限定在主城滨江段且高程 < 6.5m，避开荒坡山崖）
+      // 3) 全河段滨江安全护栏与石砌望柱（主江平缓岸段 + 新区东南/东北干流全段，避开高崖与地标接管段）
       // 阶段 4 全部滨江地标自有亲水挑台/石阶/沙滩/栏杆接管区间统一跳过 Stage-1 通用白栏杆与石望柱
       // （保留水下护脚与石砌驳岸基座，确保绝不穿刺地标长廊、大台阶或观景挑台）：
       //  - 风情港全线驳岸（西起柳江大桥 -580.5 东至东公园 -164.5）
@@ -1904,8 +1937,6 @@ function buildStoneEmbankments(geometryData, mapCtx, materialLib) {
       //  - 市委东门高位滨江观景长廊与亲水大台阶（X∈[220,280], Z∈[-1552,-1372]）
       //  - 白沙白帆广场悬挑观江大挑台与南游船码头（X∈[655,705], Z∈[-3748,-3590]）
       const avgH = (h0 + h1) * 0.5;
-      const inUrbanCore =
-        midX > -2100 && midX < 1800 && midZ > -3850 && midZ < 1100 && avgH < 6.5;
       const inFengqingQuayTakeover =
         midX >= -580.5 && midX <= -164.5 && midZ > 450 && midZ < 555;
       const inYaobuQuayTakeover =
@@ -1933,7 +1964,8 @@ function buildStoneEmbankments(geometryData, mapCtx, materialLib) {
         inShiwuQuayTakeover ||
         inLuobozhouTerminalQuayTakeover ||
         inBaishaQuayTakeover;
-      if (inUrbanCore && !inLandmarkQuayTakeover) {
+      // 全河段两岸安全护栏：新区干流全段、主江平缓岸段（高程 < 8m）均设置；地标接管段保持原有精雕栏杆
+      if ((isExtraRiver || avgH < 8) && !inLandmarkQuayTakeover) {
         const railOff = topW - 0.08;
         const railH = 0.92;
         const railThick = 0.16;

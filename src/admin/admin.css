@@ -1662,7 +1662,7 @@ a {
 .heatmap-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 37 / 25;
   min-height: 490px;
   background: #f5f7f3;
   border-radius: var(--lz-r-lg);
