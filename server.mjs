@@ -1296,7 +1296,28 @@ function handleMapPlayers(req, res) {
     res.end(payload);
   }
 }
-
+// 压测观测：CPU 占用 + 事件循环延迟（无第三方依赖）
+let perfPrevCpu = process.cpuUsage();
+let perfPrevTs = Date.now();
+let loopLagMs = 0;
+{
+  let expectAt = performance.now() + 1000;
+  const t = setInterval(() => {
+    const now = performance.now();
+    loopLagMs = Math.max(0, Math.round(now - expectAt));
+    expectAt = now + 1000;
+  }, 1000);
+  if (typeof t.unref === 'function') t.unref();
+}
+function readCpuPct() {
+  const nowTs = Date.now();
+  const delta = process.cpuUsage(perfPrevCpu);   // 距上次调用的增量
+  const elapsedMs = Math.max(1, nowTs - perfPrevTs);
+  perfPrevCpu = process.cpuUsage();
+  perfPrevTs = nowTs;
+  const usedMs = (delta.user + delta.system) / 1000;
+  return Math.round((usedMs / elapsedMs) * 1000) / 10;  // 单核满载 = 100
+}
 function handleHealthCheck(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
@@ -1323,6 +1344,8 @@ function handleHealthCheck(req, res) {
     dirtySavesPending: mp?.dirtySavesPending ?? 0,
     rssMb: Math.round(process.memoryUsage().rss / 1048576),
     heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1048576),
+    cpuPct: readCpuPct(),
+    loopLagMs,
     db,
     moderation: mod ? {
       tmsEnabled: Boolean(mod.tmsEnabled),
