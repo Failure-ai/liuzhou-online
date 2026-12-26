@@ -36,6 +36,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, 'server', 'data');
+const DEPLOY_PLATFORM = process.env.DEPLOY_PLATFORM || 'null';
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 function loadBuildVersion() {
@@ -1352,7 +1353,7 @@ function handleHealthCheck(req, res) {
       region: mod.region || '',
       worldChatLocked: Boolean(multiplayer?.isWorldChatLocked?.()),
     } : null,
-    platform: 'null',
+    platform: DEPLOY_PLATFORM,
   }), 'utf8');
 
   if (!isResponseWritable(res)) {
