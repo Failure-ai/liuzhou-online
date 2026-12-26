@@ -1,0 +1,94 @@
+{
+  "label": "Railway R2 1000人 10分钟",
+  "base": "https://liuzhou-online.up.railway.app",
+  "platform": "Railway",
+  "buildVersion": "v20261227-60372a7c",
+  "mode": "spread",
+  "spread": 1200,
+  "target": 1000,
+  "durationSec": 600,
+  "startedAt": "2026-12-26T17:29:24.969Z",
+  "warmAt": "2026-12-26T17:29:24.969Z",
+  "accounts": 2401,
+  "connecting": {
+    "attempts": 1000,
+    "open": 997,
+    "welcomed": 997,
+    "fail": 3,
+    "failRate": 0.3
+  },
+  "connectLatency": {
+    "p50": 1388,
+    "p95": 4488
+  },
+  "welcomeLatency": {
+    "p50": 1988,
+    "p95": 5169,
+    "max": 12485
+  },
+  "rtt": {
+    "p50": 555,
+    "p95": 858
+  },
+  "traffic": {
+    "downBytes": 4177020428,
+    "downMB": 3983.52,
+    "downKBps": 6798.5,
+    "upBytes": 734393038,
+    "upMB": 700.37,
+    "upKBps": 1195.3,
+    "msgIn": 6220522,
+    "msgOut": 6555948
+  },
+  "behaviors": {
+    "m": 6400520,
+    "c": 7438,
+    "i": 14221,
+    "e": 9964,
+    "horn": 4861,
+    "save": 2844,
+    "rush": 24,
+    "ping": 116076
+  },
+  "recvTypes": {
+    "welcome": 997,
+    "count": 21026,
+    "rush_state": 526,
+    "join": 145199,
+    "s": 3873346,
+    "leave": 125757,
+    "pong": 115976,
+    "world_env": 19634,
+    "i": 487337,
+    "e": 321642,
+    "c": 950739,
+    "horn": 155502,
+    "saved": 2841
+  },
+  "server": {
+    "peakSockets": 997,
+    "peakOnline": 997,
+    "peakAoiCells": 335,
+    "peakDirty": 1936,
+    "peakBuffered": 0,
+    "peakCpuPct": 106,
+    "avgCpuPct": 84.8,
+    "peakRssMb": 272,
+    "avgRssMb": 269.3,
+    "peakHeapMb": 61,
+    "peakLoopLagMs": 491,
+    "avgLoopLagMs": 116.8,
+    "healthRttP50": 643,
+    "healthRttP95": 1200,
+    "healthSamples": 359,
+    "healthErr": 0
+  },
+  "failReasons": {
+    "close_1006": 3
+  },
+  "closeCodes": {},
+  "errCodes": {},
+  "restarts": [],
+  "churnEvents": [],
+  "rampStop": null
+}

@@ -1,0 +1,93 @@
+{
+  "label": "Altare R4 冲顶 2分钟",
+  "base": "https://liuzhou-online.go.altare.global",
+  "platform": "Altare",
+  "buildVersion": "v20261227-af31b29f",
+  "mode": "spread",
+  "spread": 1200,
+  "target": 2400,
+  "durationSec": 120,
+  "startedAt": "2026-12-26T18:33:57.540Z",
+  "warmAt": "2026-12-26T18:33:57.540Z",
+  "accounts": 2402,
+  "connecting": {
+    "attempts": 2400,
+    "open": 2088,
+    "welcomed": 2088,
+    "fail": 312,
+    "failRate": 13
+  },
+  "connectLatency": {
+    "p50": 1155,
+    "p95": 39258
+  },
+  "welcomeLatency": {
+    "p50": 1660,
+    "p95": 40014,
+    "max": 60588
+  },
+  "rtt": {
+    "p50": 625,
+    "p95": 872
+  },
+  "traffic": {
+    "downBytes": 1022832989,
+    "downMB": 975.45,
+    "downKBps": 8323.2,
+    "upBytes": 247884442,
+    "upMB": 236.4,
+    "upKBps": 2017.1,
+    "msgIn": 1853441,
+    "msgOut": 2218061
+  },
+  "behaviors": {
+    "m": 2166639,
+    "c": 1954,
+    "i": 4301,
+    "e": 2863,
+    "horn": 745,
+    "save": 0,
+    "rush": 24,
+    "ping": 41535
+  },
+  "recvTypes": {
+    "welcome": 2088,
+    "count": 110139,
+    "join": 91682,
+    "rush_state": 586,
+    "leave": 69845,
+    "s": 675087,
+    "pong": 41314,
+    "world_env": 7309,
+    "i": 195216,
+    "e": 127451,
+    "c": 499848,
+    "horn": 32876
+  },
+  "server": {
+    "peakSockets": 2094,
+    "peakOnline": 2088,
+    "peakAoiCells": 281,
+    "peakDirty": 4094,
+    "peakBuffered": 0,
+    "peakCpuPct": 93.1,
+    "avgCpuPct": 65.2,
+    "peakRssMb": 507,
+    "avgRssMb": 442,
+    "peakHeapMb": 234,
+    "peakLoopLagMs": 1219,
+    "avgLoopLagMs": 346.9,
+    "healthRttP50": 666,
+    "healthRttP95": 1236,
+    "healthSamples": 56,
+    "healthErr": 0
+  },
+  "failReasons": {
+    "close_1006": 312
+  },
+  "closeCodes": {},
+  "errCodes": {},
+  "restarts": [],
+  "churnEvents": [],
+  "rampStop": null
+}
