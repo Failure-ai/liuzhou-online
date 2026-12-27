@@ -36,6 +36,7 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, 'server', 'data');
+const DEPLOY_PLATFORM = process.env.DEPLOY_PLATFORM || 'null';
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 function loadBuildVersion() {
@@ -1296,7 +1297,28 @@ function handleMapPlayers(req, res) {
     res.end(payload);
   }
 }
-
+// 压测观测：CPU 占用 + 事件循环延迟（无第三方依赖）
+let perfPrevCpu = process.cpuUsage();
+let perfPrevTs = Date.now();
+let loopLagMs = 0;
+{
+  let expectAt = performance.now() + 1000;
+  const t = setInterval(() => {
+    const now = performance.now();
+    loopLagMs = Math.max(0, Math.round(now - expectAt));
+    expectAt = now + 1000;
+  }, 1000);
+  if (typeof t.unref === 'function') t.unref();
+}
+function readCpuPct() {
+  const nowTs = Date.now();
+  const delta = process.cpuUsage(perfPrevCpu);   // 距上次调用的增量
+  const elapsedMs = Math.max(1, nowTs - perfPrevTs);
+  perfPrevCpu = process.cpuUsage();
+  perfPrevTs = nowTs;
+  const usedMs = (delta.user + delta.system) / 1000;
+  return Math.round((usedMs / elapsedMs) * 1000) / 10;  // 单核满载 = 100
+}
 function handleHealthCheck(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
@@ -1323,12 +1345,15 @@ function handleHealthCheck(req, res) {
     dirtySavesPending: mp?.dirtySavesPending ?? 0,
     rssMb: Math.round(process.memoryUsage().rss / 1048576),
     heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1048576),
+    cpuPct: readCpuPct(),
+    loopLagMs,
     db,
     moderation: mod ? {
       tmsEnabled: Boolean(mod.tmsEnabled),
       region: mod.region || '',
       worldChatLocked: Boolean(multiplayer?.isWorldChatLocked?.()),
     } : null,
+    platform: DEPLOY_PLATFORM,
   }), 'utf8');
 
   if (!isResponseWritable(res)) {
@@ -1484,7 +1509,7 @@ const server = http.createServer(async (req, res) => {
       let label = '已连续运行';
       let message = up >= 86400 ? `${Math.floor(up / 86400)}天` : up >= 3600 ? `${Math.floor(up / 3600)}时` : up >= 60 ? `${Math.floor(up / 60)}分` : `${up}秒`;
       let color = 'lightgrey';
-      if (metric === 'mem') { label = '内存'; message = `${Math.round(process.memoryUsage().rss / 1048576)} MB`; color = 'blue'; }
+      if (metric === 'mem') { label = '占用内存'; message = `${Math.round(process.memoryUsage().rss / 1048576)} MB`; color = 'blue'; }
       else if (metric === 'online') { label = '在线人数'; message = String(stat.onlineCount ?? 0); color = 'green'; }
       else if (metric !== 'uptime') { sendJson(res, 404, { ok: false, error: 'badge metric not found' }); return; }
       sendJson(res, 200, { schemaVersion: 1, label, message, color });
