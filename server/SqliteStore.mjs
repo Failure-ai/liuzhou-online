@@ -1406,6 +1406,24 @@ export function createSqliteStore({ dataDir = DEFAULT_DATA_DIR } = {}) {
     SET security_question = ?, security_answer_salt = ?, security_answer_hash = ?, security_updated_at = ?, updated_at = ?
     WHERE id = ?
   `);
+  const stmtUpdateUserAccount = db.prepare(`
+    UPDATE users SET username = ?, username_key = ?, updated_at = ? WHERE id = ?
+  `);
+  const stmtUpdateSessionsUsernameKey = db.prepare(`
+    UPDATE sessions SET username_key = ? WHERE user_id = ?
+  `);
+  const stmtUpdateInviteOwner = db.prepare(`
+    UPDATE invites SET owner = ? WHERE owner = ?
+  `);
+  const stmtDeleteCitizenMeta = db.prepare('DELETE FROM citizen_meta WHERE user_id = ?');
+  const stmtDeletePlayerSnapshots = db.prepare('DELETE FROM player_save_snapshots WHERE user_id = ?');
+  const stmtDeleteFriendshipsByUser = db.prepare('DELETE FROM friendships WHERE user_a = ? OR user_b = ?');
+  const stmtDeleteDirectMessagesByUser = db.prepare('DELETE FROM direct_messages WHERE from_id = ? OR to_id = ?');
+  const stmtDeleteUserDailyActivity = db.prepare('DELETE FROM user_daily_activity WHERE user_id = ?');
+  const stmtDeleteLeaderboardExclusionsByUser = db.prepare('DELETE FROM leaderboard_exclusions WHERE user_id = ?');
+  const stmtDeleteMailClaimsByUser = db.prepare('DELETE FROM mail_claims WHERE user_id = ?');
+  const stmtDeleteInvitesByOwner = db.prepare('DELETE FROM invites WHERE owner = ?');
+  const stmtDeleteUserById = db.prepare('DELETE FROM users WHERE id = ?');
   const stmtGetModerationCache = db.prepare(`
     SELECT verdict_json, expires_at FROM moderation_cache WHERE cache_key = ?
   `);
@@ -6356,6 +6374,179 @@ export function createSqliteStore({ dataDir = DEFAULT_DATA_DIR } = {}) {
     };
   }
 
+  // 玩家管理专用列表：支持按昵称/桂B编号/等级/余额/身价/修订号/证件照/活跃会话/注册时间/最后登录排序。
+  // 仅在管理页按需解析已剥离证件照大图的 progress_json 以核算身价，避免影响通用检索接口。
+  function adminListPlayersManage({ q = '', limit = 25, offset = 0, sortBy = '', sortDir = 'desc', photoZero = false } = {}) {
+    assertOpen();
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 25)));
+    const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+    const now = Date.now();
+    const where = [];
+    const params = [];
+
+    if (typeof q === 'string' && q.trim()) {
+      const like = `%${q.trim()}%`;
+      where.push(`(
+        u.id LIKE ?
+        OR u.username LIKE ?
+        OR u.username_key LIKE ?
+        OR u.resident_no LIKE ?
+        OR ps.nickname LIKE ?
+      )`);
+      params.push(like, like, like, like, like);
+    }
+    if (photoZero) {
+      where.push('COALESCE(pp.photo_bytes, 0) = 0 AND COALESCE(ps.has_id_photo, 0) = 0');
+    }
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const total = Number(db.prepare(`
+      SELECT COUNT(*) AS cnt
+      FROM users u
+      LEFT JOIN player_saves ps ON ps.user_id = u.id
+      LEFT JOIN player_id_photos pp ON pp.user_id = u.id
+      ${whereSql}
+    `).get(...params)?.cnt || 0);
+
+    const sortKey = String(sortBy || '').trim();
+    const orderDir = String(sortDir || '').trim().toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const sortColumns = {
+      nickname: "COALESCE(NULLIF(ps.nickname, ''), u.username) COLLATE NOCASE",
+      residentNo: 'u.resident_no',
+      level: 'COALESCE(ps.level, 1)',
+      coins: 'COALESCE(ps.coins, 0)',
+      saveRevision: 'COALESCE(ps.save_revision, 1)',
+      photoBytes: 'COALESCE(pp.photo_bytes, 0)',
+      activeSessions: 'active_session_count',
+      createdAt: 'u.created_at',
+      lastLoginAt: 'u.last_login_at',
+    };
+    const useNetWorthSort = sortKey === 'netWorth';
+    const selectSql = `
+      SELECT
+        u.id,
+        u.username,
+        u.username_key,
+        u.resident_no,
+        u.role,
+        u.infinite_coins,
+        u.invited_by,
+        u.personal_invite_code,
+        u.rename_chances,
+        u.muted_until,
+        u.banned_until,
+        u.ban_reason,
+        u.username_flagged,
+        u.leaderboard_banned,
+        u.created_at,
+        u.updated_at,
+        u.last_login_at,
+        u.last_ip,
+        u.security_question,
+        u.security_answer_hash,
+        ps.nickname AS p_name,
+        ps.coins AS p_coins,
+        ps.level AS p_level,
+        ps.xp AS p_xp,
+        ps.title AS p_title,
+        ps.x,
+        ps.y,
+        ps.z,
+        ps.vehicle_id,
+        ps.mode,
+        ps.save_revision,
+        ps.updated_at AS save_updated_at,
+        ps.progress_json AS p_progress_json,
+        pp.photo_bytes AS photo_bytes,
+        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?) AS active_session_count,
+        cm.title AS cm_title,
+        cm.bio AS cm_bio,
+        cm.home_school AS cm_home_school
+      FROM users u
+      LEFT JOIN player_saves ps ON ps.user_id = u.id
+      LEFT JOIN player_id_photos pp ON pp.user_id = u.id
+      LEFT JOIN citizen_meta cm ON cm.user_id = u.id
+      ${whereSql}
+    `;
+
+    let rows;
+    if (useNetWorthSort) {
+      const allRows = db.prepare(`${selectSql} ORDER BY u.id ASC`).all(now, ...params);
+      const ranked = allRows.map((r) => {
+        const author = isAuthorAccount(r);
+        const profile = normalizeProfile(parseJsonSafe(r.p_progress_json, {}), r.resident_no, author);
+        return { row: r, netWorth: computeNetWorthFromProfile(profile).totalNetWorth || 0 };
+      });
+      ranked.sort((a, b) => {
+        const diff = (a.netWorth - b.netWorth) * (orderDir === 'ASC' ? 1 : -1);
+        if (diff !== 0) return diff;
+        return String(a.row.id).localeCompare(String(b.row.id));
+      });
+      rows = ranked.slice(safeOffset, safeOffset + safeLimit).map((x) => x.row);
+    } else {
+      const orderExpr = sortColumns[sortKey];
+      const orderSql = orderExpr
+        ? `${orderExpr} ${orderDir}, u.created_at DESC, u.id ASC`
+        : 'u.updated_at DESC, u.created_at DESC';
+      rows = db.prepare(`${selectSql} ORDER BY ${orderSql} LIMIT ? OFFSET ?`).all(now, ...params, safeLimit, safeOffset);
+    }
+
+    return {
+      items: rows.map((r) => {
+        const author = isAuthorAccount(r);
+        const normalizedProfile = normalizeProfile(parseJsonSafe(r.p_progress_json, {}), r.resident_no, author);
+        const inlinePhoto = typeof normalizedProfile?.idCard?.photoDataUrl === 'string'
+          ? Buffer.byteLength(normalizedProfile.idCard.photoDataUrl, 'utf8')
+          : 0;
+        const hasSecurityQuestion = Boolean(
+          typeof r.security_question === 'string' && r.security_question.trim()
+          && typeof r.security_answer_hash === 'string' && r.security_answer_hash.trim()
+        );
+        return {
+          id: r.id,
+          username: r.username,
+          usernameKey: r.username_key,
+          residentNo: r.resident_no || '',
+          role: author ? 'author' : 'resident',
+          infiniteCoins: author,
+          nick: (typeof r.p_name === 'string' && r.p_name.trim()) ? r.p_name.trim() : r.username,
+          coins: author ? AUTHOR_INFINITE_COINS : (Number.isFinite(Number(r.p_coins)) ? Math.round(Number(r.p_coins)) : STARTING_COINS),
+          level: Number.isFinite(Number(r.p_level)) ? Math.max(1, Math.floor(Number(r.p_level))) : 1,
+          xp: Number.isFinite(Number(r.p_xp)) ? Math.max(0, Math.floor(Number(r.p_xp))) : 0,
+          title: r.cm_title || r.p_title || '柳州新市民',
+          bio: r.cm_bio || '',
+          homeSchool: r.cm_home_school || '',
+          x: toFiniteNumberOrNull(r.x),
+          y: toFiniteNumberOrNull(r.y),
+          z: toFiniteNumberOrNull(r.z),
+          vehicleId: sanitizeSavedVehicleId(r.vehicle_id),
+          mode: sanitizeSavedMode(r.mode, r.vehicle_id),
+          saveRevision: Math.max(1, Number(r.save_revision) || 1),
+          saveUpdatedAt: Number(r.save_updated_at) || 0,
+          invitedBy: r.invited_by || '',
+          personalInviteCode: r.personal_invite_code || '',
+          renameChances: Math.max(0, Number(r.rename_chances) || 0),
+          mutedUntil: Number(r.muted_until) || 0,
+          bannedUntil: Number(r.banned_until) || 0,
+          banReason: r.ban_reason || '',
+          usernameFlagged: Number(r.username_flagged) === 1,
+          leaderboardBanned: Number(r.leaderboard_banned) === 1,
+          createdAt: Number(r.created_at) || 0,
+          updatedAt: Number(r.updated_at) || 0,
+          lastLoginAt: Number(r.last_login_at) || 0,
+          lastIp: r.last_ip || '',
+          netWorth: computeNetWorthFromProfile(normalizedProfile).totalNetWorth || 0,
+          photoBytes: Math.max(Number(r.photo_bytes) || 0, inlinePhoto),
+          activeSessionCount: Number(r.active_session_count) || 0,
+          hasSecurityQuestion,
+          securityQuestion: typeof r.security_question === 'string' ? r.security_question : '',
+        };
+      }),
+      total,
+      limit: safeLimit,
+      offset: safeOffset,
+    };
+  }
+
   function adminUpdatePlayerSave(userId, patch = {}, { operator = 'admin', reason = 'gm_edit' } = {}) {
     assertOpen();
     const uid = typeof userId === 'string' ? userId.trim() : '';
@@ -6505,6 +6696,237 @@ export function createSqliteStore({ dataDir = DEFAULT_DATA_DIR } = {}) {
         saveRevision: nextRev,
         snapshotId: snap ? snap.id : null,
         updatedAt: now,
+      };
+    });
+  }
+
+  function adminCreatePlayer({
+    username,
+    usernameKey,
+    passwordSalt,
+    passwordHash,
+    nickname = '',
+    securityQuestion = '',
+    securityAnswerSalt = '',
+    securityAnswerHash = '',
+    coins,
+    level,
+    xp,
+  } = {}) {
+    assertOpen();
+    return runInTransaction(() => {
+      if (stmtGetUserByUsernameKey.get(usernameKey) || stmtGetUserById.get(usernameKey)) {
+        return { ok: false, status: 409, error: '该账号名已被占用，请更换' };
+      }
+      const now = Date.now();
+      const seq = allocateResidentSeq();
+      const residentNo = `4502022026${String(seq).padStart(4, '0')}`;
+      let personalInviteCode = '';
+      for (let attempt = 0; attempt < 64; attempt++) {
+        const bytes = crypto.randomBytes(5);
+        let suffix = '';
+        for (let i = 0; i < 5; i++) suffix += INVITE_CODE_ALPHABET[bytes[i] % INVITE_CODE_ALPHABET.length];
+        const candidate = `LZ-${suffix}`;
+        if (!stmtGetInvite.get(candidate)) {
+          personalInviteCode = candidate;
+          break;
+        }
+      }
+      if (!personalInviteCode) {
+        personalInviteCode = `LZ-${crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 5)}`;
+      }
+      stmtInsertInvite.run(personalInviteCode, 'referral', `${username} 的好友邀请码`, 3, 0, usernameKey, now);
+
+      const author = AUTHOR_USERNAMES.has(usernameKey);
+      const role = author ? 'author' : 'resident';
+      const userId = usernameKey;
+      stmtInsertUser.run(
+        userId,
+        username,
+        usernameKey,
+        role,
+        author ? 1 : 0,
+        passwordSalt,
+        passwordHash,
+        residentNo,
+        '',
+        personalInviteCode,
+        now,
+        now
+      );
+
+      const cleanSecQ = typeof securityQuestion === 'string' ? securityQuestion.trim().slice(0, 60) : '';
+      if (cleanSecQ && securityAnswerSalt && securityAnswerHash) {
+        stmtSetUserSecurityQuestion.run(cleanSecQ, String(securityAnswerSalt), String(securityAnswerHash), now, now, userId);
+      }
+
+      let profile = normalizeProfile(createDefaultProfile(residentNo), residentNo, author);
+      if (typeof nickname === 'string' && nickname.trim()) {
+        profile.name = nickname.trim().slice(0, 16);
+      }
+      if (coins !== undefined && Number.isFinite(Number(coins))) {
+        profile.coins = Math.max(0, Math.min(MAX_REGULAR_COINS_SANITY, Math.round(Number(coins))));
+      }
+      if (level !== undefined && Number.isFinite(Number(level))) {
+        profile.level = Math.max(1, Math.min(999, Math.floor(Number(level))));
+      }
+      if (xp !== undefined && Number.isFinite(Number(xp))) {
+        profile.xp = Math.max(0, Math.min(1_000_000_000, Math.floor(Number(xp))));
+      }
+      profile = normalizeProfile(profile, residentNo, author);
+
+      persistSaveRow({
+        userId,
+        x: null,
+        y: null,
+        z: null,
+        yaw: null,
+        vehicleId: null,
+        mode: 'foot',
+        stateJson: '{}',
+        profile,
+        updatedAt: now,
+      });
+
+      const user = mapUserRow(stmtGetUserById.get(userId));
+      if (!author) {
+        try {
+          syncNetWorthLeaderboard(userId, profile, { now, user });
+        } catch {}
+      }
+      return {
+        ok: true,
+        userId,
+        user,
+        residentNo,
+        personalInviteCode,
+        profileName: profile.name,
+        coins: profile.coins,
+        level: profile.level,
+        xp: profile.xp,
+        saveRevision: 1,
+        createdAt: now,
+      };
+    });
+  }
+
+  function adminUpdatePlayer(userId, patch = {}, { operator = 'admin', reason = 'player_manage_edit' } = {}) {
+    assertOpen();
+    const uid = typeof userId === 'string' ? userId.trim() : '';
+    if (!uid) return { ok: false, status: 400, error: '缺少目标玩家 ID' };
+    return runInTransaction(() => {
+      const userRow = stmtGetUserById.get(uid);
+      if (!userRow) return { ok: false, status: 404, error: '目标玩家不存在' };
+      const user = mapUserRow(userRow);
+      const now = Date.now();
+
+      let nextUsername = user.username;
+      let nextUsernameKey = user.usernameKey;
+      if (typeof patch.username === 'string' && patch.username.trim()) {
+        const cleanUsername = patch.username.trim();
+        const nextKey = cleanUsername.toLowerCase();
+        if (nextKey !== user.usernameKey) {
+          if (stmtGetUserByUsernameKey.get(nextKey) || stmtGetUserById.get(nextKey)) {
+            return { ok: false, status: 409, error: '该账号名已被占用，请更换' };
+          }
+          nextUsername = cleanUsername;
+          nextUsernameKey = nextKey;
+          stmtUpdateUserAccount.run(nextUsername, nextUsernameKey, now, uid);
+          stmtUpdateSessionsUsernameKey.run(nextUsernameKey, uid);
+          stmtUpdateInviteOwner.run(nextUsernameKey, user.usernameKey);
+        }
+      }
+
+      let passwordChanged = false;
+      let revokedSessions = 0;
+      if (patch.passwordSalt && patch.passwordHash) {
+        stmtSetUserPassword.run(String(patch.passwordSalt), String(patch.passwordHash), now, uid);
+        const delRes = stmtDeleteSessionsByUser.run(uid);
+        revokedSessions = Number(delRes?.changes || 0);
+        passwordChanged = true;
+      }
+
+      const savePatch = {};
+      if (typeof patch.nickname === 'string' && patch.nickname.trim()) {
+        savePatch.name = patch.nickname.trim().slice(0, 16);
+      }
+      if (patch.coins !== undefined && Number.isFinite(Number(patch.coins))) {
+        savePatch.coins = Math.max(0, Math.min(MAX_REGULAR_COINS_SANITY, Math.round(Number(patch.coins))));
+      }
+      if (patch.level !== undefined && Number.isFinite(Number(patch.level))) {
+        savePatch.level = Math.max(1, Math.min(999, Math.floor(Number(patch.level))));
+      }
+      if (patch.xp !== undefined && Number.isFinite(Number(patch.xp))) {
+        savePatch.xp = Math.max(0, Math.min(1_000_000_000, Math.floor(Number(patch.xp))));
+      }
+
+      let saveResult = null;
+      if (Object.keys(savePatch).length > 0) {
+        saveResult = adminUpdatePlayerSave(uid, savePatch, { operator, reason });
+        if (!saveResult?.ok) {
+          return saveResult || { ok: false, status: 400, error: '修改玩家存档失败' };
+        }
+      }
+
+      const updatedUser = mapUserRow(stmtGetUserById.get(uid));
+      const updatedSaveRow = stmtGetSave.get(uid);
+      return {
+        ok: true,
+        userId: uid,
+        username: updatedUser?.username || nextUsername,
+        usernameKey: updatedUser?.usernameKey || nextUsernameKey,
+        residentNo: updatedUser?.residentNo || user.residentNo,
+        nickname: (typeof updatedSaveRow?.nickname === 'string' && updatedSaveRow.nickname.trim())
+          ? updatedSaveRow.nickname.trim()
+          : (updatedUser?.username || nextUsername),
+        coins: Number.isFinite(Number(updatedSaveRow?.coins)) ? Math.round(Number(updatedSaveRow.coins)) : null,
+        level: Number.isFinite(Number(updatedSaveRow?.level)) ? Math.max(1, Math.floor(Number(updatedSaveRow.level))) : null,
+        xp: Number.isFinite(Number(updatedSaveRow?.xp)) ? Math.max(0, Math.floor(Number(updatedSaveRow.xp))) : null,
+        saveRevision: updatedSaveRow ? Math.max(1, Number(updatedSaveRow.save_revision) || 1) : (saveResult?.saveRevision || 1),
+        passwordChanged,
+        revokedSessions,
+        snapshotId: saveResult?.snapshotId || null,
+        updatedAt: now,
+      };
+    });
+  }
+
+  function adminDeletePlayers(userIds = []) {
+    assertOpen();
+    const ids = Array.from(new Set(
+      (Array.isArray(userIds) ? userIds : []).map((x) => String(x || '').trim()).filter(Boolean)
+    )).slice(0, 200);
+    if (!ids.length) return { ok: false, status: 400, error: '请选择需要删除的玩家' };
+    return runInTransaction(() => {
+      const deleted = [];
+      const notFound = [];
+      for (const uid of ids) {
+        const userRow = stmtGetUserById.get(uid);
+        if (!userRow) {
+          notFound.push(uid);
+          continue;
+        }
+        const user = mapUserRow(userRow);
+        stmtDeleteCitizenMeta.run(uid);
+        stmtDeletePlayerSnapshots.run(uid);
+        stmtDeleteFriendshipsByUser.run(uid, uid);
+        stmtDeleteDirectMessagesByUser.run(uid, uid);
+        stmtDeleteUserDailyActivity.run(uid);
+        stmtDeleteLeaderboardExclusionsByUser.run(uid);
+        stmtDeleteMailClaimsByUser.run(uid);
+        stmtDeleteInvitesByOwner.run(user.usernameKey);
+        stmtDeleteUserById.run(uid);
+        deleted.push({
+          id: uid,
+          username: user.username,
+          residentNo: user.residentNo || '',
+        });
+      }
+      return {
+        ok: true,
+        deletedIds: deleted.map((x) => x.id),
+        deleted,
+        notFound,
       };
     });
   }
@@ -9666,10 +10088,14 @@ export function createSqliteStore({ dataDir = DEFAULT_DATA_DIR } = {}) {
     claimUserMail,
     // Module 3: Player GM, Save Snapshots & Invites
     adminSearchPlayers,
+    adminListPlayersManage,
     adminGetPlayerDetail,
     createSaveSnapshot,
     listSaveSnapshots,
     adminUpdatePlayerSave,
+    adminCreatePlayer,
+    adminUpdatePlayer,
+    adminDeletePlayers,
     adminRollbackSaveSnapshot,
     adminListInvites,
     adminCreateInviteBatch,

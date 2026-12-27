@@ -1356,6 +1356,26 @@ a {
 /* ==========================================================================
    7. Neo-Pop Tables & Pagination
    ========================================================================== */
+.mg-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.mg-toolbar select {
+  text-align: center;
+  text-align-last: center;
+}
+@media (max-width: 1100px) {
+  .mg-toolbar {
+    grid-template-columns: 1fr;
+  }
+  .mg-toolbar > * {
+    justify-self: stretch !important;
+  }
+}
+
 .table-wrap {
   width: 100%;
   overflow-x: auto;

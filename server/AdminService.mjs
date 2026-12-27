@@ -11,7 +11,7 @@ import {
   verifyAdminPassword,
 } from './SqliteStore.mjs';
 import { sanitizeLiveCue } from './FireworkShowPresets.mjs';
-import { getClientIp, hashPassword, isLoopbackRateExempt } from './AuthService.mjs';
+import { getClientIp, hashPassword, isLoopbackRateExempt, normalizeSecurityAnswer } from './AuthService.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -33,6 +33,7 @@ const PERMANENT_BAN_UNTIL_MS = Date.UTC(2099, 11, 31, 23, 59, 59);
 const LONG_BAN_HOURS_THRESHOLD = 7 * 24; // >= 7 天触发高危二次确认
 const SYSTEM_BACKUP_DIR = '/var/backups/liuzhou';
 
+const PLAYER_USERNAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_-]{3,20}$/;
 const ADMIN_LOGIN_RATE_CAPACITY = 20;
 const ADMIN_LOGIN_ACCOUNT_RATE_CAPACITY = 10;
 const ADMIN_LOGIN_RATE_WINDOW_MS = 60 * 1000;
@@ -265,6 +266,14 @@ function stripCleanText(raw, maxLen = 200) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .trim()
     .slice(0, maxLen);
+}
+
+function parsePlayerMetric(raw, { min = 0, max = Number.MAX_SAFE_INTEGER, integer = true } = {}) {
+  if (raw === undefined || raw === null || raw === '') return { provided: false, value: undefined };
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return { provided: true, invalid: true };
+  const v = integer ? Math.floor(n) : Math.round(n);
+  return { provided: true, value: Math.max(min, Math.min(max, v)) };
 }
 
 function createIpRateLimiter({ capacity, windowMs }) {
@@ -1635,12 +1644,21 @@ export function createAdminService({
       if (pathname === '/api/admin/players' && method === 'GET') {
         const authCtx = requireAdmin(req, res, ['players', 'players_mod', 'reports']);
         if (!authCtx) return;
-        const result = store.adminSearchPlayers({
-          q: params.get('q') || '',
-          status: params.get('status') || 'all',
-          limit: Number(params.get('limit') || 50),
-          offset: Number(params.get('offset') || 0),
-        });
+        const result = params.get('view') === 'manage'
+          ? store.adminListPlayersManage({
+              q: params.get('q') || '',
+              limit: Number(params.get('limit') || 25),
+              offset: Number(params.get('offset') || 0),
+              sortBy: params.get('sortBy') || '',
+              sortDir: params.get('sortDir') || 'desc',
+              photoZero: parseOptionalBoolParam(params.get('photoZero')) === true,
+            })
+          : store.adminSearchPlayers({
+              q: params.get('q') || '',
+              status: params.get('status') || 'all',
+              limit: Number(params.get('limit') || 50),
+              offset: Number(params.get('offset') || 0),
+            });
         const onlineMap = mp()?.getOnlineUsersMap?.() || new Map();
         const items = result.items.map((item) => {
           const onlineInfo = onlineMap instanceof Map ? onlineMap.get(item.id) || null : null;
@@ -1656,6 +1674,146 @@ export function createAdminService({
           total: result.total,
           limit: result.limit,
           offset: result.offset,
+        });
+      }
+
+      if (pathname === '/api/admin/players' && method === 'POST') {
+        const authCtx = requireAdmin(req, res, 'players');
+        if (!authCtx) return;
+        const body = await readJsonBody(req, 32 * 1024);
+        const username = typeof body.username === 'string' ? body.username.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const nickname = stripCleanText(
+          typeof body.nickname === 'string' ? body.nickname : (typeof body.name === 'string' ? body.name : ''),
+          32
+        );
+        if (!PLAYER_USERNAME_RE.test(username)) {
+          return sendJson(res, 400, { ok: false, error: '用户名需为 3–20 位中英文、数字、下划线或短横线' });
+        }
+        if (password.length < 6 || password.length > 128) {
+          return sendJson(res, 400, { ok: false, error: '密码长度需为 6–128 位' });
+        }
+        if (!nickname || nickname.length > 16) {
+          return sendJson(res, 400, { ok: false, error: '游戏名称需为 1–16 个字符' });
+        }
+        const rawSecQ = typeof body.securityQuestion === 'string' ? stripCleanText(body.securityQuestion, 60) : '';
+        const rawSecA = typeof body.securityAnswer === 'string' ? body.securityAnswer.trim() : '';
+        if ((rawSecQ && !rawSecA) || (!rawSecQ && rawSecA)) {
+          return sendJson(res, 400, { ok: false, error: '若需设置密保，请同时填写密保问题与答案' });
+        }
+        if (rawSecQ && (rawSecQ.length < 2 || rawSecQ.length > 60)) {
+          return sendJson(res, 400, { ok: false, error: '密保问题长度需为 2–60 个字' });
+        }
+        const normSecA = rawSecA ? normalizeSecurityAnswer(rawSecA) : '';
+        if (rawSecA && (normSecA.length < 1 || rawSecA.length > 64)) {
+          return sendJson(res, 400, { ok: false, error: '密保答案长度需为 1–64 个字符' });
+        }
+        const coinsRes = parsePlayerMetric(body.coins, { min: 0, max: 50000000, integer: false });
+        const levelRes = parsePlayerMetric(body.level, { min: 1, max: 999 });
+        const xpRes = parsePlayerMetric(body.xp, { min: 0, max: 1000000000 });
+        if (coinsRes.invalid || levelRes.invalid || xpRes.invalid) {
+          return sendJson(res, 400, { ok: false, error: '等级、经验、柳币等指标必须为有效数字' });
+        }
+        const { salt, hash } = await hashPassword(password);
+        let securityAnswerSalt = '';
+        let securityAnswerHash = '';
+        if (rawSecQ && normSecA) {
+          const secHashed = await hashPassword(normSecA);
+          securityAnswerSalt = secHashed.salt;
+          securityAnswerHash = secHashed.hash;
+        }
+        const result = store.adminCreatePlayer({
+          username,
+          usernameKey: username.toLowerCase(),
+          passwordSalt: salt,
+          passwordHash: hash,
+          nickname,
+          securityQuestion: rawSecQ,
+          securityAnswerSalt,
+          securityAnswerHash,
+          coins: coinsRes.value,
+          level: levelRes.value,
+          xp: xpRes.value,
+        });
+        if (!result.ok) {
+          return sendJson(res, result.status || 400, { ok: false, error: result.error || '创建玩家失败' });
+        }
+        audit(authCtx.admin, req, {
+          module: 'players',
+          action: 'player_admin_create',
+          targetType: 'player',
+          targetId: result.userId,
+          summary: `玩家管理新增账号 ${username}（游戏名：${result.profileName}，桂B编号：${result.residentNo}）`,
+          after: {
+            userId: result.userId,
+            username,
+            nickname: result.profileName,
+            residentNo: result.residentNo,
+            coins: result.coins,
+            level: result.level,
+            xp: result.xp,
+            hasSecurityQuestion: Boolean(rawSecQ),
+          },
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          userId: result.userId,
+          username,
+          nickname: result.profileName,
+          residentNo: result.residentNo,
+          coins: result.coins,
+          level: result.level,
+          xp: result.xp,
+          hasSecurityQuestion: Boolean(rawSecQ),
+        });
+      }
+
+      if (pathname === '/api/admin/players' && method === 'DELETE') {
+        const authCtx = requireAdmin(req, res, 'players');
+        if (!authCtx) return;
+        const body = await readJsonBody(req, 64 * 1024);
+        const rawIds = Array.isArray(body.userIds) ? body.userIds : (Array.isArray(body.ids) ? body.ids : []);
+        const userIds = Array.from(new Set(
+          rawIds.map((x) => String(x || '').trim()).filter(Boolean)
+        )).slice(0, 200);
+        if (!userIds.length) {
+          return sendJson(res, 400, { ok: false, error: '请选择至少一名需要删除的玩家' });
+        }
+        const targets = [];
+        for (const uid of userIds) {
+          const u = store.getUserById(uid);
+          if (!u) continue;
+          if (u.role === 'author' && authCtx.admin.role !== 'super_admin') {
+            return sendJson(res, 403, { ok: false, error: '仅超级管理员可删除作者账号' });
+          }
+          targets.push({ id: u.id, username: u.username, residentNo: u.residentNo || '' });
+        }
+        if (!targets.length) {
+          return sendJson(res, 404, { ok: false, error: '未找到可删除的玩家账号' });
+        }
+        const result = store.adminDeletePlayers(targets.map((t) => t.id));
+        if (!result.ok) {
+          return sendJson(res, result.status || 400, { ok: false, error: result.error || '删除玩家失败' });
+        }
+        for (const t of targets) {
+          try {
+            mp()?.kickUser?.(t.id, { code: 'account_deleted', reason: '该账号已被管理员删除' });
+          } catch {}
+        }
+        audit(authCtx.admin, req, {
+          module: 'players',
+          action: 'player_admin_bulk_delete',
+          targetType: 'player',
+          targetId: result.deletedIds.join(','),
+          summary: `玩家管理批量删除 ${result.deletedIds.length} 个玩家账号：${targets.map((t) => t.username).join('、').slice(0, 160)}`,
+          before: { players: targets },
+          after: { deletedIds: result.deletedIds, notFound: result.notFound },
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          deletedIds: result.deletedIds,
+          deletedCount: result.deletedIds.length,
+          notFound: result.notFound,
         });
       }
 
@@ -1677,6 +1835,91 @@ export function createAdminService({
           online: Boolean(onlineInfo),
           onlineInfo,
         });
+      }
+
+      if (playerDetailMatch && method === 'PATCH') {
+        const authCtx = requireAdmin(req, res, 'players');
+        if (!authCtx) return;
+        const targetId = decodeURIComponent(playerDetailMatch[1]);
+        const body = await readJsonBody(req, 32 * 1024);
+        const user = store.getUserById(targetId);
+        if (!user) {
+          return sendJson(res, 404, { ok: false, error: '目标玩家不存在' });
+        }
+        if (user.role === 'author' && authCtx.admin.role !== 'super_admin') {
+          return sendJson(res, 403, { ok: false, error: '仅超级管理员可修改作者账号' });
+        }
+        const patch = {};
+        if (body.username !== undefined) {
+          const username = typeof body.username === 'string' ? body.username.trim() : '';
+          if (!PLAYER_USERNAME_RE.test(username)) {
+            return sendJson(res, 400, { ok: false, error: '用户名需为 3–20 位中英文、数字、下划线或短横线' });
+          }
+          patch.username = username;
+        }
+        if (typeof body.password === 'string' && body.password.trim()) {
+          const password = body.password;
+          if (password.length < 6 || password.length > 128) {
+            return sendJson(res, 400, { ok: false, error: '密码长度需为 6–128 位' });
+          }
+          const { salt, hash } = await hashPassword(password);
+          patch.passwordSalt = salt;
+          patch.passwordHash = hash;
+        }
+        if (body.nickname !== undefined || body.name !== undefined) {
+          const rawNick = typeof body.nickname === 'string' ? body.nickname : body.name;
+          const nickname = stripCleanText(typeof rawNick === 'string' ? rawNick : '', 32);
+          if (!nickname || nickname.length > 16) {
+            return sendJson(res, 400, { ok: false, error: '游戏名称需为 1–16 个字符' });
+          }
+          patch.nickname = nickname;
+        }
+        const coinsRes = parsePlayerMetric(body.coins, { min: 0, max: 50000000, integer: false });
+        const levelRes = parsePlayerMetric(body.level, { min: 1, max: 999 });
+        const xpRes = parsePlayerMetric(body.xp, { min: 0, max: 1000000000 });
+        if (coinsRes.invalid || levelRes.invalid || xpRes.invalid) {
+          return sendJson(res, 400, { ok: false, error: '等级、经验、柳币等指标必须为有效数字' });
+        }
+        if (coinsRes.provided) patch.coins = coinsRes.value;
+        if (levelRes.provided) patch.level = levelRes.value;
+        if (xpRes.provided) patch.xp = xpRes.value;
+        if (!Object.keys(patch).length) {
+          return sendJson(res, 400, { ok: false, error: '请至少填写一项需要修改的内容' });
+        }
+        const reason = stripCleanText(body.reason || '玩家管理后台修改', 120) || '玩家管理后台修改';
+        const result = store.adminUpdatePlayer(targetId, patch, {
+          operator: authCtx.admin.username,
+          reason,
+        });
+        if (!result.ok) {
+          return sendJson(res, result.status || 400, { ok: false, error: result.error || '修改玩家失败' });
+        }
+        if (result.passwordChanged) {
+          try {
+            mp()?.kickUser?.(targetId, {
+              code: 'password_reset',
+              reason: '管理员已修改你的登录密码，请使用新密码重新登录',
+            });
+          } catch {}
+        }
+        audit(authCtx.admin, req, {
+          module: 'players',
+          action: 'player_admin_update',
+          targetType: 'player',
+          targetId,
+          summary: `玩家管理修改账号 ${result.username}（${result.nickname}）：${Object.keys(patch).filter((k) => !k.startsWith('password')).join('、')}${result.passwordChanged ? '、密码' : ''}`,
+          before: { username: user.username, residentNo: user.residentNo },
+          after: {
+            username: result.username,
+            nickname: result.nickname,
+            coins: result.coins,
+            level: result.level,
+            xp: result.xp,
+            saveRevision: result.saveRevision,
+            passwordChanged: result.passwordChanged,
+          },
+        });
+        return sendJson(res, 200, result);
       }
 
       const playerActionMatch = /^\/api\/admin\/players\/([^/]+)\/([a-z-]+)$/.exec(pathname);

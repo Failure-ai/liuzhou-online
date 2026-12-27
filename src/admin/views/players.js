@@ -32,9 +32,34 @@ export function mountPlayersView(container, ctx) {
 
   let playerState = { items: [], total: 0, limit: 25, offset: 0, q: '', status: 'all' };
   let inviteState = { items: [], total: 0, limit: 25, offset: 0, search: '', type: '' };
+  let manageState = {
+    items: [],
+    total: 0,
+    limit: 25,
+    offset: 0,
+    q: '',
+    sortBy: 'createdAt',
+    sortDir: 'desc',
+    photoZero: false,
+    selected: new Set(),
+  };
+
+  const PLAYER_MANAGE_SORT_OPTIONS = [
+    { id: 'nickname', label: '市民昵称' },
+    { id: 'residentNo', label: '桂B编号' },
+    { id: 'level', label: '等级大小' },
+    { id: 'coins', label: '余额大小' },
+    { id: 'netWorth', label: '身价' },
+    { id: 'saveRevision', label: '修订号' },
+    { id: 'photoBytes', label: '证件照大小' },
+    { id: 'activeSessions', label: '活跃会话次数' },
+    { id: 'createdAt', label: '注册时间' },
+    { id: 'lastLoginAt', label: '最后一次登录' },
+  ];
 
   const tabs = [
     canPlayers ? { id: 'players', label: '市民检索与 GM 存档台', icon: 'players' } : null,
+    canPlayers ? { id: 'manage', label: '玩家管理', icon: 'edit' } : null,
     canInvites ? { id: 'invites', label: '邀请码与注册管控', icon: 'key' } : null,
   ].filter(Boolean);
 
@@ -985,8 +1010,372 @@ export function mountPlayersView(container, ctx) {
     }
   }
 
+  // ==================== TAB: PLAYER MANAGEMENT (CRUD + SORT) ====================
+  function renderManageTab() {
+    const sortOptions = PLAYER_MANAGE_SORT_OPTIONS.map((o) => (
+      `<option value="${o.id}" ${manageState.sortBy === o.id ? 'selected' : ''}>${esc(o.label)}</option>`
+    )).join('');
+    bodyEl.innerHTML = `
+      <div class="card">
+        <div class="card-header" style="flex-direction:column;align-items:stretch;gap:12px;">
+          <div>
+            <h3 class="card-title">${icon('players')} 玩家管理</h3>
+            <p class="card-subtitle">按分类排序查询玩家；勾选多行可批量删除（仅弹窗二次确认）</p>
+          </div>
+          <div class="mg-toolbar">
+            <div class="row" style="gap:8px;justify-self:start;">
+              <input type="search" class="input input-sm" style="width:214px;" placeholder="搜索 UID / 用户名 / 昵称 / 桂B编号" value="${esc(manageState.q)}" data-mg-search />
+              <button type="button" class="btn btn-sm btn-primary" data-mg-go>${icon('search', 'icon-sm')} 查询</button>
+            </div>
+            <div class="row" style="gap:8px;justify-self:center;">
+              <select class="select select-sm" style="width:142px;text-align:center;" data-mg-sort>${sortOptions}</select>
+              <select class="select select-sm" style="width:118px;text-align:center;" data-mg-dir>
+                <option value="desc" ${manageState.sortDir === 'desc' ? 'selected' : ''}>大 → 小</option>
+                <option value="asc" ${manageState.sortDir === 'asc' ? 'selected' : ''}>小 → 大</option>
+              </select>
+            </div>
+            <div class="row" style="gap:8px;justify-self:end;">
+              ${canFullGM ? `
+                <button type="button" class="btn btn-sm btn-secondary" data-mg-add>${icon('plus', 'icon-sm')} 新增玩家</button>
+                <button type="button" class="btn btn-sm btn-danger" data-mg-bulk-del disabled>${icon('trash', 'icon-sm')} 批量删除 (<span data-mg-sel-count>0</span>)</button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+        <div data-mg-table><div class="loading-line">正在加载玩家列表...</div></div>
+      </div>
+    `;
+
+    const searchInp = bodyEl.querySelector('[data-mg-search]');
+    const sortSel = bodyEl.querySelector('[data-mg-sort]');
+    const dirSel = bodyEl.querySelector('[data-mg-dir]');
+    const applyQuery = () => {
+      manageState.q = searchInp.value.trim();
+      manageState.sortBy = sortSel.value;
+      manageState.sortDir = dirSel.value;
+      manageState.offset = 0;
+      manageState.selected.clear();
+      loadManagePlayers();
+    };
+    sortSel.addEventListener('change', applyQuery);
+    dirSel.addEventListener('change', applyQuery);
+    bodyEl.querySelector('[data-mg-go]').addEventListener('click', applyQuery);
+    searchInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyQuery(); });
+    bodyEl.querySelector('[data-mg-add]')?.addEventListener('click', openPlayerCreateModal);
+    bodyEl.querySelector('[data-mg-bulk-del]')?.addEventListener('click', () => {
+      const ids = Array.from(manageState.selected);
+      if (ids.length) deletePlayersWithConfirm(ids);
+    });
+    loadManagePlayers();
+  }
+
+  async function loadManagePlayers() {
+    const wrap = bodyEl.querySelector('[data-mg-table]');
+    if (!wrap) return;
+    try {
+      const res = await api.get('/api/admin/players', {
+        view: 'manage',
+        q: manageState.q,
+        sortBy: manageState.sortBy,
+        sortDir: manageState.sortDir,
+        photoZero: manageState.photoZero ? '1' : '',
+        limit: manageState.limit,
+        offset: manageState.offset,
+      });
+      if (disposed || activeTab !== 'manage') return;
+      manageState.items = res.items || [];
+      manageState.total = Number(res.total) || 0;
+      renderManageTable();
+    } catch (err) {
+      wrap.innerHTML = `<div class="empty-state">加载玩家列表失败：${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderManageTable() {
+    const wrap = bodyEl.querySelector('[data-mg-table]');
+    if (!wrap) return;
+    const items = manageState.items;
+    const updateSelectionUi = () => {
+      const cnt = manageState.selected.size;
+      const countEl = bodyEl.querySelector('[data-mg-sel-count]');
+      if (countEl) countEl.textContent = String(cnt);
+      const bulkBtn = bodyEl.querySelector('[data-mg-bulk-del]');
+      if (bulkBtn) bulkBtn.disabled = cnt === 0;
+      const all = wrap.querySelector('[data-mg-check-all]');
+      if (all) {
+        const pageIds = items.map((p) => p.id);
+        const checkedOnPage = pageIds.filter((id) => manageState.selected.has(id)).length;
+        all.checked = pageIds.length > 0 && checkedOnPage === pageIds.length;
+        all.indeterminate = checkedOnPage > 0 && checkedOnPage < pageIds.length;
+      }
+    };
+
+    if (!items.length) {
+      wrap.innerHTML = `<div class="empty-state">未检索到符合条件的玩家</div>`;
+      updateSelectionUi();
+      return;
+    }
+
+    wrap.innerHTML = `
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              ${canFullGM ? '<th style="width:34px;"><input type="checkbox" data-mg-check-all aria-label="全选本页" /></th>' : ''}
+              <th>市民昵称 / 桂B编号</th>
+              <th>等级</th>
+              <th>余额</th>
+              <th>身价</th>
+              <th>修订号</th>
+              <th>
+                <span class="row" style="gap:6px;flex-wrap:nowrap;">
+                  证件照大小
+                  <button type="button" class="btn btn-xs ${manageState.photoZero ? 'btn-primary' : 'btn-ghost'}" data-mg-photo-zero aria-pressed="${manageState.photoZero ? 'true' : 'false'}">只显示0B</button>
+                </span>
+                <div style="font-size:10.5px;font-weight:600;color:var(--adm-text-muted);margin-top:3px;">0B表示未正常登录</div>
+              </th>
+              <th>活跃会话</th>
+              <th>注册时间</th>
+              <th>最后登录</th>
+              <th style="text-align:right;">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map((p) => `
+              <tr>
+                ${canFullGM ? `<td><input type="checkbox" data-mg-check="${esc(p.id)}" ${manageState.selected.has(p.id) ? 'checked' : ''} aria-label="选择玩家 ${esc(p.nick || p.username)}" /></td>` : ''}
+                <td>
+                  <div class="row" style="gap:7px;">
+                    <strong style="font-size:13.5px;">${esc(p.nick || p.username)}</strong>
+                    ${p.role === 'author' ? '<span class="pill pill-ink">作者</span>' : ''}
+                    ${citizenKbd(p.residentNo)}
+                    ${p.hasSecurityQuestion ? '<span class="pill pill-info">已设密保</span>' : ''}
+                  </div>
+                  <div class="mono" style="font-size:11px;color:var(--adm-text-muted);margin-top:3px;">${esc(p.username)} · ${esc(p.id)}</div>
+                </td>
+                <td><span class="lz-kbd light">Lv.${Number(p.level) || 1}</span></td>
+                <td>${coinPill(p.coins, p.infiniteCoins)}</td>
+                <td>${coinPill(p.netWorth || 0)}</td>
+                <td><span class="lz-kbd light">R#${Number(p.saveRevision) || 1}</span></td>
+                <td class="tabular">${fmtBytes(p.photoBytes || 0)}</td>
+                <td class="tabular">${fmtNum(p.activeSessionCount || 0)} 次</td>
+                <td class="tabular" style="font-size:12px;">${fmtTime(p.createdAt, { short: true })}</td>
+                <td class="tabular" style="font-size:12px;">${fmtTime(p.lastLoginAt, { short: true })}</td>
+                <td style="text-align:right;white-space:nowrap;">
+                  ${canFullGM ? `
+                    <button type="button" class="btn btn-xs btn-primary" data-mg-edit="${esc(p.id)}">编辑</button>
+                    <button type="button" class="btn btn-xs btn-danger-soft" data-mg-del-one="${esc(p.id)}">删除</button>
+                  ` : '<span class="pill pill-neutral">只读</span>'}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${renderPagination(manageState)}
+    `;
+
+    updateSelectionUi();
+
+    wrap.querySelector('[data-mg-check-all]')?.addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      for (const p of items) {
+        if (checked) manageState.selected.add(p.id);
+        else manageState.selected.delete(p.id);
+      }
+      wrap.querySelectorAll('[data-mg-check]').forEach((cb) => { cb.checked = checked; });
+      updateSelectionUi();
+    });
+    wrap.querySelectorAll('[data-mg-check]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) manageState.selected.add(cb.dataset.mgCheck);
+        else manageState.selected.delete(cb.dataset.mgCheck);
+        updateSelectionUi();
+      });
+    });
+    wrap.querySelectorAll('[data-mg-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = manageState.items.find((x) => x.id === btn.dataset.mgEdit);
+        if (p) openPlayerEditModal(p);
+      });
+    });
+    wrap.querySelectorAll('[data-mg-del-one]').forEach((btn) => {
+      btn.addEventListener('click', () => deletePlayersWithConfirm([btn.dataset.mgDelOne]));
+    });
+    wrap.querySelector('[data-mg-photo-zero]')?.addEventListener('click', () => {
+      manageState.photoZero = !manageState.photoZero;
+      manageState.offset = 0;
+      manageState.selected.clear();
+      loadManagePlayers();
+    });
+    wrap.querySelector('[data-page-prev]')?.addEventListener('click', () => {
+      manageState.offset = Math.max(0, manageState.offset - manageState.limit);
+      loadManagePlayers();
+    });
+    wrap.querySelector('[data-page-next]')?.addEventListener('click', () => {
+      manageState.offset += manageState.limit;
+      loadManagePlayers();
+    });
+  }
+
+  function openPlayerCreateModal() {
+    openModal({
+      title: '新增玩家账号',
+      wide: true,
+      bodyHtml: `
+        <form class="form-grid" data-mg-create-form>
+          <div class="field">
+            <label class="field-label">用户名（3–20 位中英文/数字/_/-）</label>
+            <input type="text" class="input" name="username" required minlength="3" maxlength="20" autocomplete="off" placeholder="如 liuzhou_player" />
+          </div>
+          <div class="field">
+            <label class="field-label">登录密码（6–128 位）</label>
+            <input type="text" class="input mono" name="password" required minlength="6" maxlength="128" autocomplete="off" placeholder="请设置初始登录密码" />
+          </div>
+          <div class="field">
+            <label class="field-label">游戏名称（1–16 字）</label>
+            <input type="text" class="input" name="nickname" required maxlength="16" placeholder="玩家在游戏内显示的名称" />
+          </div>
+          <div class="field">
+            <label class="field-label">等级（1–999）</label>
+            <input type="number" class="input" name="level" min="1" max="999" value="1" />
+          </div>
+          <div class="field">
+            <label class="field-label">经验值 (xp)</label>
+            <input type="number" class="input" name="xp" min="0" value="0" />
+          </div>
+          <div class="field">
+            <label class="field-label">柳币余额 (coins)</label>
+            <input type="number" class="input" name="coins" min="0" value="600" />
+          </div>
+          <div class="field">
+            <label class="field-label">密保问题（可选，与答案成对填写）</label>
+            <input type="text" class="input" name="securityQuestion" maxlength="60" placeholder="如：你的小学名称是？" />
+          </div>
+          <div class="field">
+            <label class="field-label">密保答案（可选）</label>
+            <input type="text" class="input" name="securityAnswer" maxlength="64" autocomplete="off" />
+          </div>
+        </form>
+      `,
+      footerHtml: `<button type="button" class="btn btn-ghost" data-modal-close>取消</button><button type="button" class="btn btn-primary" data-mg-create-save>${icon('check', 'icon-sm')} 创建玩家</button>`,
+      onMount: ({ el, close }) => {
+        el.querySelector('[data-mg-create-save]').addEventListener('click', async () => {
+          const form = el.querySelector('[data-mg-create-form]');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const payload = {
+            username: String(fd.get('username') || '').trim(),
+            password: String(fd.get('password') || ''),
+            nickname: String(fd.get('nickname') || '').trim(),
+            securityQuestion: String(fd.get('securityQuestion') || '').trim(),
+            securityAnswer: String(fd.get('securityAnswer') || '').trim(),
+          };
+          const level = String(fd.get('level') || '').trim();
+          const xp = String(fd.get('xp') || '').trim();
+          const coins = String(fd.get('coins') || '').trim();
+          if (level !== '') payload.level = Number(level);
+          if (xp !== '') payload.xp = Number(xp);
+          if (coins !== '') payload.coins = Number(coins);
+          try {
+            await api.post('/api/admin/players', payload);
+            toast('玩家账号创建成功', 'success');
+            close();
+            manageState.offset = 0;
+            loadManagePlayers();
+          } catch (err) { toast(err.message, 'error'); }
+        });
+      },
+    });
+  }
+
+  function openPlayerEditModal(p) {
+    openModal({
+      title: `编辑玩家 · ${p.nick || p.username}`,
+      wide: true,
+      bodyHtml: `
+        <form class="form-grid" data-mg-edit-form>
+          <div class="field">
+            <label class="field-label">用户名</label>
+            <input type="text" class="input" name="username" value="${esc(p.username)}" required minlength="3" maxlength="20" />
+          </div>
+          <div class="field">
+            <label class="field-label">新密码（留空则不修改）</label>
+            <input type="text" class="input mono" name="password" minlength="6" maxlength="128" autocomplete="off" placeholder="留空保持原密码" />
+          </div>
+          <div class="field">
+            <label class="field-label">游戏名称（1–16 字）</label>
+            <input type="text" class="input" name="nickname" value="${esc(p.nick || '')}" required maxlength="16" />
+          </div>
+          <div class="field">
+            <label class="field-label">等级（1–999）</label>
+            <input type="number" class="input" name="level" value="${Number(p.level) || 1}" min="1" max="999" />
+          </div>
+          <div class="field">
+            <label class="field-label">经验值 (xp)</label>
+            <input type="number" class="input" name="xp" value="${Number(p.xp) || 0}" min="0" />
+          </div>
+          <div class="field">
+            <label class="field-label">柳币余额 (coins)</label>
+            <input type="number" class="input" name="coins" value="${Number(p.coins) || 0}" min="0" />
+          </div>
+        </form>
+        <div style="margin-top:8px;font-size:12px;color:var(--adm-text-muted);">UID：${esc(p.id)} · 桂B编号：${esc(p.residentNo || '—')}${p.role === 'author' ? ' · 作者账号（仅超级管理员可修改）' : ''}</div>
+      `,
+      footerHtml: `<button type="button" class="btn btn-ghost" data-modal-close>取消</button><button type="button" class="btn btn-primary" data-mg-edit-save>${icon('check', 'icon-sm')} 保存修改</button>`,
+      onMount: ({ el, close }) => {
+        el.querySelector('[data-mg-edit-save]').addEventListener('click', async () => {
+          const form = el.querySelector('[data-mg-edit-form]');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const payload = {
+            username: String(fd.get('username') || '').trim(),
+            nickname: String(fd.get('nickname') || '').trim(),
+            level: Number(fd.get('level') || 1),
+            xp: Number(fd.get('xp') || 0),
+            coins: Number(fd.get('coins') || 0),
+          };
+          const pw = String(fd.get('password') || '');
+          if (pw.trim()) payload.password = pw;
+          try {
+            await api.patch(`/api/admin/players/${encodeURIComponent(p.id)}`, payload);
+            toast('玩家信息已更新', 'success');
+            close();
+            loadManagePlayers();
+          } catch (err) { toast(err.message, 'error'); }
+        });
+      },
+    });
+  }
+
+  async function deletePlayersWithConfirm(ids) {
+    const uniq = Array.from(new Set(ids)).filter(Boolean);
+    if (!uniq.length) return;
+    const preview = uniq.slice(0, 5).map((id) => {
+      const p = manageState.items.find((x) => x.id === id);
+      return p ? (p.nick || p.username) : id;
+    }).join('、');
+    const ok = await confirmDialog({
+      title: '确认删除玩家',
+      message: `确定要删除选中的 ${uniq.length} 名玩家${preview ? `（${preview}${uniq.length > 5 ? ' 等' : ''}）` : ''}吗？删除后账号、存档、会话与关联数据将无法恢复。`,
+      danger: true,
+      confirmLabel: `确认删除 (${uniq.length})`,
+    });
+    if (!ok) return;
+    try {
+      const res = await api.del('/api/admin/players', { userIds: uniq });
+      toast(`已删除 ${res.deletedCount || uniq.length} 名玩家`, 'success');
+      for (const id of uniq) manageState.selected.delete(id);
+      if (manageState.items.length <= uniq.length && manageState.offset > 0) {
+        manageState.offset = Math.max(0, manageState.offset - manageState.limit);
+      }
+      loadManagePlayers();
+    } catch (err) { toast(err.message, 'error'); }
+  }
+
   function renderActiveTab() {
     if (activeTab === 'players') renderPlayersTab();
+    else if (activeTab === 'manage') renderManageTab();
     else if (activeTab === 'invites') renderInvitesTab();
   }
 
