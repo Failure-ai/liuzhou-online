@@ -157,6 +157,68 @@ export async function withHighRiskConfirm({ title, description, dangerText = '',
 }
 
 /**
+ * Download a protected admin file via Authorization header (never puts the token in URL).
+ * Returns { blob, filename } and triggers a browser save dialog.
+ */
+export async function downloadAdminFile(path, params = {}) {
+  const token = getAdminToken();
+  if (!token) {
+    unauthorizedHandler?.();
+    throw new AdminApiError('登录已过期，请重新登录', { status: 401, code: 'unauthorized' });
+  }
+  const url = params && Object.keys(params).length ? `${path}${buildQuery(params)}` : path;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+  } catch (err) {
+    throw new AdminApiError(`网络连接失败：${err?.message || '无法连接服务器'}`, { status: 0, code: 'network_error' });
+  }
+  if (res.status === 401) {
+    clearAdminToken();
+    unauthorizedHandler?.();
+    throw new AdminApiError('登录已过期，请重新登录', { status: 401, code: 'unauthorized' });
+  }
+  if (!res.ok) {
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {}
+    throw new AdminApiError(data?.error || `下载失败 (HTTP ${res.status})`, {
+      status: res.status,
+      code: data?.code || '',
+      data,
+    });
+  }
+  const blob = await res.blob();
+  let filename = '';
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
+  if (match) {
+    const raw = match[1] || match[2] || '';
+    try {
+      filename = decodeURIComponent(raw);
+    } catch {
+      filename = raw;
+    }
+  }
+  if (!filename) filename = params?.file || 'backup.db';
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+  return { blob, filename };
+}
+
+/**
  * Upload image/video binary directly to POST /api/admin/media/upload.
  * Supports png, jpeg, webp, gif, mp4, webm (max 25MB).
  */

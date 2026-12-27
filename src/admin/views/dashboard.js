@@ -1,7 +1,7 @@
 /**
  * Module 1: 实时监控大盘 (Anime Neo-Pop KPI Deck, 14-day Comic Chart, Server Health Gauges, Backups & Client JS Errors)
  */
-import { api } from '../api.js';
+import { api, downloadAdminFile } from '../api.js';
 import {
   esc,
   fmtBytes,
@@ -104,6 +104,26 @@ export function mountDashboardView(container, ctx) {
   const errWrap = container.querySelector('[data-err-table-wrap]');
   const backupBtn = container.querySelector('[data-btn-backup]');
 
+  healthBody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-backup-download]');
+    if (!btn || btn.disabled) return;
+    const file = btn.dataset.backupDownload || '';
+    const location = btn.dataset.backupLocation || '';
+    if (!file) return;
+    const originalHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = '下载中...';
+    try {
+      await downloadAdminFile('/api/admin/system/backup/download', { file, location });
+      toast(`已开始下载备份：${file}`, 'success');
+    } catch (err) {
+      toast(`备份下载失败：${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  });
+
   function renderKpis() {
     if (!dashData) return;
     const live = dashData.live || {};
@@ -205,6 +225,7 @@ export function mountDashboardView(container, ctx) {
     const db = dashData.dbStats || {};
     const rules = dashData.ruleSummary || {};
     const backups = Array.isArray(dashData.backups) ? dashData.backups : [];
+    const canDownloadBackup = hasPermission(ctx.admin, 'system_backup');
 
     buildVerEl.innerHTML = `<span class="lz-kbd">${esc(dashData.buildVersion || 'dev')}</span> · 运行 ${esc(fmtDurationSec(live.uptimeSec))}`;
 
@@ -279,8 +300,11 @@ export function mountDashboardView(container, ctx) {
           : `<div class="stack-sm" style="gap:6px;max-height:132px;overflow-y:auto;">
               ${backups.slice(0, 8).map((b) => `
                 <div class="row-between" style="padding:7px 10px;border-radius:8px;background:var(--lz-surface-soft);border:1.5px solid var(--lz-border-soft);font-size:12px;">
-                  <span class="mono" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%;" title="${esc(b.file || b.name)}">${esc(b.name || b.file)}</span>
-                  <span class="tabular" style="color:var(--adm-text-muted);">${fmtBytes(b.sizeBytes)} · ${fmtTime(b.createdAt || b.mtimeMs, { short: true })}</span>
+                  <span class="mono" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:52%;" title="${esc(b.file || b.name)}">${esc(b.name || b.file)}</span>
+                  <span class="row" style="gap:6px;flex-wrap:nowrap;flex-shrink:0;">
+                    <span class="tabular" style="color:var(--adm-text-muted);">${fmtBytes(b.sizeBytes)} · ${fmtTime(b.createdAt || b.mtimeMs, { short: true })}</span>
+                    ${canDownloadBackup ? `<button type="button" class="btn btn-xs btn-ghost" data-backup-download="${esc(b.file || b.name)}" data-backup-location="${esc(b.location || '')}">${icon('download', 'icon-sm')} 下载</button>` : ''}
+                  </span>
                 </div>
               `).join('')}
             </div>`

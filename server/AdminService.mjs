@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { parseWeatherRequest } from './WeatherDirector.mjs';
 import fs from 'node:fs/promises';
-import { createWriteStream, constants as fsConstants } from 'node:fs';
+import { createReadStream, createWriteStream, constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -426,6 +426,16 @@ export function createAdminService({
     } catch (err) {
       console.warn('[AdminService] writeAuditLog error:', err?.message || err);
     }
+  }
+
+  // 敏感文件下载仅接受 Authorization: Bearer 头，拒绝把管理员令牌放进 URL 查询串
+  function requireAdminHeaderOnly(req, res, requiredPerm = null) {
+    const auth = req?.headers?.authorization || req?.headers?.Authorization;
+    if (typeof auth !== 'string' || !/^Bearer\s+[A-Za-z0-9_-]{16,256}$/i.test(auth)) {
+      sendJson(res, 401, { ok: false, code: 'admin_auth_required', error: '下载备份必须通过登录会话授权访问' });
+      return null;
+    }
+    return requireAdmin(req, res, requiredPerm);
   }
 
   function requireAdmin(req, res, requiredPerm = null) {
@@ -1158,6 +1168,98 @@ export function createAdminService({
         } finally {
           backupInProgress = false;
         }
+      }
+
+      if (pathname === '/api/admin/system/backup/download' && (method === 'GET' || method === 'HEAD')) {
+        const authCtx = requireAdminHeaderOnly(req, res, 'system_backup');
+        if (!authCtx) return;
+        const rawFile = params.get('file') || '';
+        const rawLocation = (params.get('location') || '').trim().toLowerCase();
+        if (
+          !rawFile
+          || rawFile.length > 160
+          || path.basename(rawFile) !== rawFile
+          || !/^liuzhou-[A-Za-z0-9._-]{1,140}\.db(?:\.gz)?$/i.test(rawFile)
+        ) {
+          return sendJson(res, 400, { ok: false, error: '无效的备份文件名' });
+        }
+        if (rawLocation && rawLocation !== 'system' && rawLocation !== 'local') {
+          return sendJson(res, 400, { ok: false, error: '无效的备份存储位置' });
+        }
+        const [sysFiles, localFiles] = await Promise.all([
+          scanBackupDir(SYSTEM_BACKUP_DIR, 'system'),
+          scanBackupDir(localBackupDir, 'local'),
+        ]);
+        const candidates = rawLocation === 'system'
+          ? sysFiles
+          : rawLocation === 'local'
+            ? localFiles
+            : [...sysFiles, ...localFiles];
+        const entry = candidates.find((f) => f.filename === rawFile);
+        if (!entry) {
+          return sendJson(res, 404, { ok: false, error: '备份文件不存在或已过期' });
+        }
+        const baseDir = entry.location === 'system' ? SYSTEM_BACKUP_DIR : localBackupDir;
+        let realBase = '';
+        let realFile = '';
+        try {
+          [realBase, realFile] = await Promise.all([fs.realpath(baseDir), fs.realpath(entry.path)]);
+        } catch {
+          return sendJson(res, 404, { ok: false, error: '备份文件不存在或已过期' });
+        }
+        const basePrefix = realBase.endsWith(path.sep) ? realBase : `${realBase}${path.sep}`;
+        if (!realFile.startsWith(basePrefix)) {
+          return sendJson(res, 403, { ok: false, error: '拒绝访问非法备份路径' });
+        }
+        let fileStat = null;
+        try {
+          fileStat = await fs.stat(realFile);
+        } catch {
+          return sendJson(res, 404, { ok: false, error: '备份文件不存在或已过期' });
+        }
+        if (!fileStat.isFile() || fileStat.size <= 0) {
+          return sendJson(res, 404, { ok: false, error: '备份文件为空或不可读取' });
+        }
+        audit(authCtx.admin, req, {
+          module: 'system',
+          action: 'database_backup_download',
+          targetType: 'backup',
+          targetId: entry.filename,
+          summary: `下载数据库备份 ${entry.filename} (${fileStat.size}B)`,
+          after: {
+            file: entry.filename,
+            sizeBytes: fileStat.size,
+            location: entry.location,
+          },
+        });
+        if (res.headersSent || res.writableEnded || res.destroyed) return;
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(fileStat.size),
+          'Content-Disposition': `attachment; filename="${entry.filename}"`,
+          'Cache-Control': 'no-store, private',
+          Pragma: 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Referrer-Policy': 'no-referrer',
+        });
+        if (method === 'HEAD') {
+          res.end();
+          return;
+        }
+        const stream = createReadStream(realFile);
+        const cleanup = () => {
+          if (!stream.destroyed) stream.destroy();
+        };
+        res.once('close', cleanup);
+        stream.once('error', (err) => {
+          res.off('close', cleanup);
+          try {
+            res.destroy(err);
+          } catch {}
+        });
+        stream.pipe(res);
+        return;
       }
 
       if (pathname === '/api/admin/errors' && method === 'GET') {
