@@ -1647,7 +1647,7 @@ export function createAdminService({
         const result = params.get('view') === 'manage'
           ? store.adminListPlayersManage({
               q: params.get('q') || '',
-              limit: Number(params.get('limit') || 25),
+              limit: Number(params.get('limit') || 50),
               offset: Number(params.get('offset') || 0),
               sortBy: params.get('sortBy') || '',
               sortDir: params.get('sortDir') || 'desc',

@@ -6376,9 +6376,9 @@ export function createSqliteStore({ dataDir = DEFAULT_DATA_DIR } = {}) {
 
   // 玩家管理专用列表：支持按昵称/桂B编号/等级/余额/身价/修订号/证件照/活跃会话/注册时间/最后登录排序。
   // 仅在管理页按需解析已剥离证件照大图的 progress_json 以核算身价，避免影响通用检索接口。
-  function adminListPlayersManage({ q = '', limit = 25, offset = 0, sortBy = '', sortDir = 'desc', photoZero = false } = {}) {
+  function adminListPlayersManage({ q = '', limit = 50, offset = 0, sortBy = '', sortDir = 'desc', photoZero = false } = {}) {
     assertOpen();
-    const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 25)));
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 50)));
     const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
     const now = Date.now();
     const where = [];

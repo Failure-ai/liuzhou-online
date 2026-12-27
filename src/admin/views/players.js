@@ -35,7 +35,7 @@ export function mountPlayersView(container, ctx) {
   let manageState = {
     items: [],
     total: 0,
-    limit: 25,
+    limit: 50,
     offset: 0,
     q: '',
     sortBy: 'createdAt',
@@ -1132,7 +1132,10 @@ export function mountPlayersView(container, ctx) {
                   证件照大小
                   <button type="button" class="btn btn-xs ${manageState.photoZero ? 'btn-primary' : 'btn-ghost'}" data-mg-photo-zero aria-pressed="${manageState.photoZero ? 'true' : 'false'}">只显示0B</button>
                 </span>
-                <div style="font-size:10.5px;font-weight:600;color:var(--adm-text-muted);margin-top:3px;">0B表示未正常登录</div>
+                <div style="font-size:10.5px;font-weight:600;color:var(--adm-text-muted);margin-top:3px;display:flex;align-items:center;gap:6px;white-space:nowrap;">
+                  <span>0B-未正常登录过</span>
+                  ${canFullGM ? '<button type="button" class="btn btn-xs btn-danger-soft" data-mg-zero-bulk-del>批量删除0B账号</button>' : ''}
+                </div>
               </th>
               <th>活跃会话</th>
               <th>注册时间</th>
@@ -1208,6 +1211,7 @@ export function mountPlayersView(container, ctx) {
       manageState.selected.clear();
       loadManagePlayers();
     });
+    wrap.querySelector('[data-mg-zero-bulk-del]')?.addEventListener('click', openBulkDeleteZeroPhotoModal);
     wrap.querySelector('[data-page-prev]')?.addEventListener('click', () => {
       manageState.offset = Math.max(0, manageState.offset - manageState.limit);
       loadManagePlayers();
@@ -1371,6 +1375,194 @@ export function mountPlayersView(container, ctx) {
       }
       loadManagePlayers();
     } catch (err) { toast(err.message, 'error'); }
+  }
+
+  async function openBulkDeleteZeroPhotoModal() {
+    const loading = openModal({
+      title: '批量删除 0B 账号',
+      wide: true,
+      hazard: true,
+      bodyHtml: `<div class="loading-line">正在加载全部 0B 账号信息...</div>`,
+      footerHtml: `<button type="button" class="btn btn-ghost" data-modal-close>取消</button>`,
+    });
+    try {
+      const items = [];
+      const pageSize = 200;
+      let offset = 0;
+      let total = Infinity;
+      let page = 0;
+      while (offset < total && page < 200) {
+        const res = await api.get('/api/admin/players', {
+          view: 'manage',
+          photoZero: '1',
+          sortBy: 'createdAt',
+          sortDir: 'desc',
+          limit: pageSize,
+          offset,
+        });
+        const batch = res.items || [];
+        total = Number(res.total) || 0;
+        items.push(...batch);
+        if (!batch.length) break;
+        offset += batch.length;
+        page++;
+      }
+      if (!loading.el.isConnected) return;
+      loading.close();
+      if (!items.length) {
+        toast('当前没有 0B 账号', 'info');
+        return;
+      }
+      openZeroDeleteConfirmModal(items);
+    } catch (err) {
+      if (loading.el.isConnected) loading.close();
+      toast(`加载 0B 账号失败：${err.message}`, 'error');
+    }
+  }
+
+  function openZeroDeleteConfirmModal(items) {
+    openModal({
+      title: `批量删除 0B 账号（共 ${items.length} 个）`,
+      wide: true,
+      hazard: true,
+      bodyHtml: `
+        <div class="stack-sm">
+          <div class="danger-callout" style="margin:0;">
+            以下为证件照大小为 0B 的账号（0B-未正常登录过）。请滑动列表至最后一个账号后再执行删除；可取消勾选不想删除的账号，删除后账号、存档、会话与关联数据将无法恢复。
+          </div>
+          <div data-mg-zero-scroll style="max-height:420px;overflow-y:auto;border:1.5px solid var(--adm-border);border-radius:10px;background:var(--lz-white);">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th style="position:sticky;top:0;z-index:1;width:34px;"><input type="checkbox" data-mg-zero-check-all checked aria-label="全选 0B 账号" /></th>
+                  <th style="position:sticky;top:0;z-index:1;">市民昵称 / 桂B编号</th>
+                  <th style="position:sticky;top:0;z-index:1;">用户名 / UID</th>
+                  <th style="position:sticky;top:0;z-index:1;">等级</th>
+                  <th style="position:sticky;top:0;z-index:1;">余额</th>
+                  <th style="position:sticky;top:0;z-index:1;">身价</th>
+                  <th style="position:sticky;top:0;z-index:1;">修订号</th>
+                  <th style="position:sticky;top:0;z-index:1;">活跃会话</th>
+                  <th style="position:sticky;top:0;z-index:1;">注册时间</th>
+                  <th style="position:sticky;top:0;z-index:1;">最后登录</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map((p) => `
+                  <tr>
+                    <td><input type="checkbox" data-mg-zero-check="${esc(p.id)}" checked aria-label="选择 0B 账号 ${esc(p.nick || p.username)}" /></td>
+                    <td>
+                      <div class="row" style="gap:6px;">
+                        <strong style="font-size:13px;">${esc(p.nick || p.username)}</strong>
+                        ${citizenKbd(p.residentNo)}
+                      </div>
+                    </td>
+                    <td class="mono" style="font-size:11.5px;">${esc(p.username)}<div style="color:var(--adm-text-muted);margin-top:2px;">${esc(p.id)}</div></td>
+                    <td><span class="lz-kbd light">Lv.${Number(p.level) || 1}</span></td>
+                    <td>${coinPill(p.coins, p.infiniteCoins)}</td>
+                    <td>${coinPill(p.netWorth || 0)}</td>
+                    <td><span class="lz-kbd light">R#${Number(p.saveRevision) || 1}</span></td>
+                    <td class="tabular">${fmtNum(p.activeSessionCount || 0)} 次</td>
+                    <td class="tabular" style="font-size:12px;">${fmtTime(p.createdAt, { short: true })}</td>
+                    <td class="tabular" style="font-size:12px;">${fmtTime(p.lastLoginAt, { short: true })}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div data-mg-zero-hint style="font-size:12px;font-weight:800;color:var(--adm-text-muted);">请继续下滑至列表最后一个账号以解锁删除按钮</div>
+        </div>
+      `,
+      footerHtml: `
+        <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+        <button type="button" class="btn btn-danger" data-mg-zero-del disabled>确认删除选中的 ${items.length} 个 0B 账号</button>
+      `,
+      onMount: ({ el, close }) => {
+        const scrollBox = el.querySelector('[data-mg-zero-scroll]');
+        const delBtn = el.querySelector('[data-mg-zero-del]');
+        const hintEl = el.querySelector('[data-mg-zero-hint]');
+        const checkAll = el.querySelector('[data-mg-zero-check-all]');
+        const rowChecks = Array.from(el.querySelectorAll('[data-mg-zero-check]'));
+        const selected = new Set(items.map((p) => p.id));
+        let unlocked = false;
+        let deleting = false;
+
+        const updateUi = () => {
+          const count = selected.size;
+          if (checkAll) {
+            checkAll.checked = count === items.length;
+            checkAll.indeterminate = count > 0 && count < items.length;
+          }
+          if (!deleting) {
+            delBtn.textContent = `确认删除选中的 ${count} 个 0B 账号`;
+            delBtn.disabled = !(unlocked && count > 0);
+          }
+        };
+        const unlock = () => {
+          if (unlocked) return;
+          unlocked = true;
+          hintEl.textContent = '已滑到列表最后一个账号，可以执行删除';
+          hintEl.style.color = 'var(--lz-coral-ink)';
+          updateUi();
+        };
+        const checkBottom = () => {
+          if (unlocked) return;
+          if (scrollBox.scrollTop + scrollBox.clientHeight >= scrollBox.scrollHeight - 8) unlock();
+        };
+        scrollBox.addEventListener('scroll', checkBottom);
+        checkAll?.addEventListener('change', () => {
+          if (checkAll.checked) {
+            for (const p of items) selected.add(p.id);
+          } else {
+            selected.clear();
+          }
+          rowChecks.forEach((cb) => { cb.checked = checkAll.checked; });
+          updateUi();
+        });
+        rowChecks.forEach((cb) => {
+          cb.addEventListener('change', () => {
+            if (cb.checked) selected.add(cb.dataset.mgZeroCheck);
+            else selected.delete(cb.dataset.mgZeroCheck);
+            updateUi();
+          });
+        });
+        updateUi();
+        requestAnimationFrame(() => {
+          if (scrollBox.scrollHeight <= scrollBox.clientHeight + 2) unlock();
+        });
+
+        delBtn.addEventListener('click', async () => {
+          if (deleting || !unlocked || selected.size === 0) return;
+          const ids = items.filter((p) => selected.has(p.id)).map((p) => p.id);
+          const ok = await confirmDialog({
+            title: '再次确认删除 0B 账号',
+            message: `确定要删除选中的 ${ids.length} 个 0B 账号吗？删除后账号、存档、会话与关联数据将无法恢复。`,
+            danger: true,
+            confirmLabel: `确认删除 (${ids.length})`,
+          });
+          if (!ok) return;
+          deleting = true;
+          delBtn.disabled = true;
+          delBtn.textContent = '正在删除...';
+          let deleted = 0;
+          try {
+            for (let i = 0; i < ids.length; i += 200) {
+              const chunk = ids.slice(i, i + 200);
+              const res = await api.del('/api/admin/players', { userIds: chunk });
+              deleted += Number(res?.deletedCount) || 0;
+            }
+            toast(`已删除 ${deleted} 个 0B 账号`, 'success');
+            close();
+            manageState.selected.clear();
+            manageState.offset = 0;
+            loadManagePlayers();
+          } catch (err) {
+            toast(`删除失败：${err.message}`, 'error');
+            deleting = false;
+            updateUi();
+          }
+        });
+      },
+    });
   }
 
   function renderActiveTab() {
