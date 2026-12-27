@@ -1110,12 +1110,6 @@ export function mountPlayersView(container, ctx) {
       }
     };
 
-    if (!items.length) {
-      wrap.innerHTML = `<div class="empty-state">未检索到符合条件的玩家</div>`;
-      updateSelectionUi();
-      return;
-    }
-
     wrap.innerHTML = `
       <div class="table-wrap">
         <table class="table">
@@ -1144,6 +1138,13 @@ export function mountPlayersView(container, ctx) {
             </tr>
           </thead>
           <tbody>
+            ${!items.length ? `
+              <tr>
+                <td colspan="${canFullGM ? 11 : 10}" style="padding:0;">
+                  <div class="empty-state">未检索到符合条件的玩家</div>
+                </td>
+              </tr>
+            ` : ''}
             ${items.map((p) => `
               <tr>
                 ${canFullGM ? `<td><input type="checkbox" data-mg-check="${esc(p.id)}" ${manageState.selected.has(p.id) ? 'checked' : ''} aria-label="选择玩家 ${esc(p.nick || p.username)}" /></td>` : ''}
