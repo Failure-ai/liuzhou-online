@@ -7620,6 +7620,13 @@ async function bootstrap() {
       remotePlayers.showChatBubble(msg.id, msg.text);
     }
   });
+  multiplayer.on('muse_state', (st) => {
+    multiplayerHud?.setMuseState?.(st);
+  });
+  {
+    const initialMuse = multiplayer.getMuseState?.();
+    if (initialMuse) multiplayerHud?.setMuseState?.(initialMuse);
+  }
   multiplayer.on('interact', (ev) => {
     // 互动（打招呼 / 请嗦粉 / 点赞 / 鸣笛）仅保留 3D 头顶表情气泡与顶部轻提示，不进入文字聊天频道
     if (ev.fromId && ev.fromId !== multiplayer.getSelfId()) {

@@ -26,6 +26,7 @@ import { mountHeatmapView } from './views/heatmap.js';
 import { mountOpsView } from './views/ops.js';
 import { mountPlayersView } from './views/players.js';
 import { mountModerationView } from './views/moderation.js';
+import { mountMuseView } from './views/muse.js';
 import { mountWorldView } from './views/world.js';
 import { mountFireworksView } from './views/fireworks.js';
 import { mountO2OView } from './views/o2o.js';
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { id: 'ops', group: '游戏运营', label: '运维与发布控制', sub: '维护门禁 · 15 熔断开关 · 公告邮件', icon: 'ops', perms: ['ops', 'announcements', 'mails'], mount: mountOpsView },
   { id: 'players', group: '游戏运营', label: '玩家与邀请码 GM', sub: '桂B 市民档案 · 存档快照 · 裂变', icon: 'players', perms: ['players', 'players_mod', 'invites'], mount: mountPlayersView },
   { id: 'moderation', group: '游戏运营', label: '聊天安全与举报', sub: '世界频道巡检 · 热更新词库 · 工单', icon: 'shield', perms: ['moderation', 'moderation_read', 'chat', 'reports'], mount: mountModerationView },
+  { id: 'muse', group: '游戏运营', label: 'Muse 聊天助手', sub: '星空直连 · 聊天样式 · @ 回复', icon: 'chat', perms: ['muse'], mount: mountMuseView },
   { id: 'world', group: '世界调控', label: '世界导演与排行榜', sub: '天时气象 · 经济倍率 · 寻宝与赛季', icon: 'globe', perms: ['world', 'economy', 'treasures', 'leaderboards'], mount: mountWorldView },
   { id: 'fireworks', group: '世界调控', label: '烟花导演台', sub: '多剧本排期 · 全参数编排 · 实时点放', icon: 'spark', perms: ['world'], mount: mountFireworksView },
   { id: 'o2o', group: 'O2O 商业', label: '3D 广告与 O2O 商业', sub: '16 巨幕屏位 · 商户核销券 · 漏斗', icon: 'store', perms: ['o2o', 'ads', 'coupons', 'analytics'], mount: mountO2OView },

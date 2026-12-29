@@ -231,6 +231,7 @@ export function createMultiplayerClient({
   let savedState = null;
   let worldEnv = null;
   let opsState = null;
+  let museState = { connected: false, style: null, mentionOnly: true };
   let serverTimeOffsetMs = 0; // serverNowMs - Date.now()（用于全员 100% 同步机关时钟）
   let rushState = null;
   const rushListeners = new Set();
@@ -591,6 +592,14 @@ export function createMultiplayerClient({
           }
           emitOps('ops_state', msg.opsState, msg);
         }
+        if (msg.muse && typeof msg.muse === 'object') {
+          museState = {
+            connected: Boolean(msg.muse.connected),
+            style: msg.muse.style && typeof msg.muse.style === 'object' ? { ...msg.muse.style } : null,
+            mentionOnly: msg.muse.mentionOnly !== false,
+          };
+          emit('muse_state', { ...museState, style: museState.style ? { ...museState.style } : null });
+        }
         emit('welcome', {
           id: selfId,
           self: selfInfo,
@@ -695,6 +704,10 @@ export function createMultiplayerClient({
           text: String(msg.text || ''),
           ts: Number(msg.ts) || Date.now(),
           isSelf: Boolean(selfId && msg.id === selfId),
+          muse: Boolean(msg.muse),
+          title: typeof msg.title === 'string' ? msg.title : '',
+          bubbleBg: typeof msg.bubbleBg === 'string' ? msg.bubbleBg : '',
+          textColor: typeof msg.textColor === 'string' ? msg.textColor : '',
         };
         recentChats.push(entry);
         if (recentChats.length > 50) recentChats.shift();
@@ -768,6 +781,15 @@ export function createMultiplayerClient({
           console.warn('[MultiplayerClient] onOpsKick error:', err);
         }
         emitOps('ops_kick', msg, msg);
+        break;
+      }
+      case 'muse_state': {
+        museState = {
+          connected: Boolean(msg.connected),
+          style: msg.style && typeof msg.style === 'object' ? { ...msg.style } : null,
+          mentionOnly: msg.mentionOnly !== false,
+        };
+        emit('muse_state', { ...museState, style: museState.style ? { ...museState.style } : null });
         break;
       }
       case 'ops_flags': {
@@ -1865,6 +1887,7 @@ export function createMultiplayerClient({
     on,
     onOpsEvent,
     getOpsState,
+    getMuseState: () => ({ ...museState, style: museState.style ? { ...museState.style } : null }),
     onSocialEvent,
     onWorldEnv,
     getWorldEnv,

@@ -128,6 +128,13 @@ export const OPS_CONFIG_DEFAULTS = Object.freeze({
     alipayQrUrl: '',
     alipayHint: '支付宝扫码 · 帮服务器续一天',
   }),
+  muse: Object.freeze({
+    title: '星空',
+    name: 'Muse',
+    bubbleBg: '#ede9fe',
+    textColor: '#4c1d95',
+    mentionOnly: true,
+  }),
   feature_flags: Object.freeze({
     stall: true,
     fishing: true,

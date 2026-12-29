@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { createArcadeRooms, inShootingLane } from './ArcadeRooms.mjs';
 import { venueStreetSave } from '../src/game/VenueReturn.js';
 import { getAquariumMaxSlots } from '../src/game/EconomyCatalog.js';
@@ -315,6 +316,56 @@ function normalizeSponsorConfig(raw, base = DEFAULT_OPS_SPONSOR) {
     alipayQrUrl: cleanUrl(src.alipayQrUrl, fallback.alipayQrUrl),
     alipayHint: typeof src.alipayHint === 'string' ? src.alipayHint.trim().slice(0, 60) : String(fallback.alipayHint || ''),
   };
+}
+
+const MUSE_BOT_ID = 'bot:muse';
+const MUSE_KEY_RE = /^[a-z0-9]{2,35}$/i;
+const MUSE_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const MUSE_TEXT_MAX_LEN = 600;
+const MUSE_CHUNK_MAX_LEN = 120;
+const MUSE_BADGE_MAX_LEN = 8;
+const MUSE_NAME_MAX_LEN = 16;
+
+const DEFAULT_MUSE_CONFIG = Object.freeze({
+  title: '星空',
+  name: 'Muse',
+  bubbleBg: '#ede9fe',
+  textColor: '#4c1d95',
+  mentionOnly: true,
+});
+
+function normalizeMuseConfig(raw, base = DEFAULT_MUSE_CONFIG) {
+  const fallback = base && typeof base === 'object' ? base : DEFAULT_MUSE_CONFIG;
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const pickColor = (v, fb) => {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (MUSE_COLOR_RE.test(s)) return s.toLowerCase();
+    const f = typeof fb === 'string' ? fb.trim() : '';
+    return MUSE_COLOR_RE.test(f) ? f.toLowerCase() : '';
+  };
+  const title = typeof src.title === 'string'
+    ? stripUnsafeText(src.title, MUSE_BADGE_MAX_LEN)
+    : stripUnsafeText(String(fallback.title || ''), MUSE_BADGE_MAX_LEN);
+  const name = typeof src.name === 'string'
+    ? stripUnsafeText(src.name, MUSE_NAME_MAX_LEN)
+    : stripUnsafeText(String(fallback.name || ''), MUSE_NAME_MAX_LEN);
+  return {
+    title: title || DEFAULT_MUSE_CONFIG.title,
+    name: name || DEFAULT_MUSE_CONFIG.name,
+    bubbleBg: pickColor(src.bubbleBg, fallback.bubbleBg) || DEFAULT_MUSE_CONFIG.bubbleBg,
+    textColor: pickColor(src.textColor, fallback.textColor) || DEFAULT_MUSE_CONFIG.textColor,
+    mentionOnly: src.mentionOnly !== undefined ? Boolean(src.mentionOnly) : Boolean(fallback.mentionOnly !== false),
+  };
+}
+
+function splitMuseText(text, maxLen = MUSE_CHUNK_MAX_LEN) {
+  const chars = Array.from(String(text || ''));
+  if (!chars.length) return [];
+  const chunks = [];
+  for (let i = 0; i < chars.length; i += maxLen) {
+    chunks.push(chars.slice(i, i + maxLen).join(''));
+  }
+  return chunks;
 }
 
 function getShanghaiDayKey(nowMs = Date.now()) {
@@ -733,6 +784,7 @@ export function createMultiplayerServer({
   worldCycleDurationSec = DEFAULT_WORLD_CYCLE_SEC,
   worldStartHours = DEFAULT_WORLD_INITIAL_HOURS,
   initialWeatherId = 'clear',
+  botKey = '',
 } = {}) {
   if (!server) {
     throw new Error('createMultiplayerServer requires an HTTP server instance');
@@ -745,6 +797,11 @@ export function createMultiplayerServer({
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_PAYLOAD_BYTES,
+    perMessageDeflate: false,
+  });
+  const museWss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 16 * 1024,
     perMessageDeflate: false,
   });
 
@@ -799,6 +856,18 @@ export function createMultiplayerServer({
   let disconnectFlushTimer = null;
   const moderator = authService?.moderator || null;
   let worldChatLocked = false;
+
+  // 星空 (Muse) 机器人直连通道：密钥来自环境变量 BOT_KEY（2-35 位字母数字，不区分大小写）
+  const rawBotKey = typeof botKey === 'string' ? botKey.trim() : '';
+  const normalizedBotKey = MUSE_KEY_RE.test(rawBotKey) ? rawBotKey.toLowerCase() : '';
+  const botKeyDigest = normalizedBotKey
+    ? crypto.createHash('sha256').update(normalizedBotKey, 'utf8').digest()
+    : null;
+  const botChannelEnabled = Boolean(botKeyDigest);
+  let museConfig = normalizeMuseConfig(null, DEFAULT_MUSE_CONFIG);
+  let museSocket = null; // { ws, connectedAt, lastSeenAt, isAlive, cleaned }
+  let museLastConnectedAt = 0;
+  let museLastDisconnectedAt = 0;
   const AUTO_MUTE_WINDOW_MS = 10 * 60 * 1000;
   const AUTO_MUTE_STRIKE_LIMIT = 3;
   const AUTO_MUTE_DURATION_MS = 15 * 60 * 1000;
@@ -867,6 +936,7 @@ export function createMultiplayerServer({
       reason: typeof reason === 'string' ? reason : '',
       ts,
       ip: client?.clientIp || '',
+      bot: Boolean(client?.bot),
     };
     recentChatLog.push(entry);
     if (recentChatLog.length > MAX_CHAT_LOG_ENTRIES) {
@@ -1540,6 +1610,11 @@ export function createMultiplayerServer({
         const metaLock = store.getMeta('world_chat_locked');
         if (metaLock === '1' || metaLock === 'true') worldChatLocked = true;
       } catch {}
+    }
+
+    const museCfg = readCfg('muse');
+    if (museCfg && typeof museCfg === 'object') {
+      museConfig = normalizeMuseConfig(museCfg, museConfig);
     }
   }
 
@@ -2858,6 +2933,7 @@ export function createMultiplayerServer({
       worldEnv: getWorldEnv(welcomeNow),
       rushState: serializeRushRoom(welcomeNow),
       opsState: buildWelcomeOpsState(welcomeNow),
+      muse: getMusePublicSnapshot(),
     }, { maxBytes: MAX_CRITICAL_OUTBOUND_BYTES });
 
     if (client.userId) onUserPresence?.(client.userId, 'online');
@@ -4420,6 +4496,7 @@ export function createMultiplayerServer({
           for (const peer of clients.values()) {
             if (peer.welcomed) safeSendRaw(peer, payload, { nonCritical: peer !== client });
           }
+          forwardChatToMuse({ client, text: outText, ts: deliverTs });
         } else {
           const recipients = collectNearbyRecipients(client, true);
           for (const peer of recipients) {
@@ -5212,6 +5289,20 @@ export function createMultiplayerServer({
   }
 
   function runHeartbeat() {
+    if (museSocket) {
+      const entry = museSocket;
+      if (!entry.isAlive) {
+        try {
+          entry.ws.terminate();
+        } catch {}
+        cleanupMuseSocket(entry);
+      } else {
+        entry.isAlive = false;
+        try {
+          if (entry.ws.readyState === WebSocket.OPEN) entry.ws.ping();
+        } catch {}
+      }
+    }
     for (const client of clients.values()) {
       if (!client.isAlive) {
         try {
@@ -5399,6 +5490,11 @@ export function createMultiplayerServer({
       return;
     }
 
+    if (pathname === '/ws/bot') {
+      handleMuseUpgrade(req, socket, head);
+      return;
+    }
+
     if (pathname !== wsPath) {
       socket.destroy();
       return;
@@ -5521,6 +5617,312 @@ export function createMultiplayerServer({
       if (safeSendRaw(client, raw, { nonCritical })) delivered++;
     }
     return delivered;
+  }
+
+  // ---------- 星空 (Muse) 机器人直连通道 ----------
+  function getMuseStyle() {
+    return {
+      title: museConfig.title,
+      name: museConfig.name,
+      bubbleBg: museConfig.bubbleBg,
+      textColor: museConfig.textColor,
+    };
+  }
+
+  function getMusePublicSnapshot() {
+    return {
+      connected: Boolean(museSocket && museSocket.ws && museSocket.ws.readyState === WebSocket.OPEN),
+      style: getMuseStyle(),
+      mentionOnly: Boolean(museConfig.mentionOnly),
+    };
+  }
+
+  function broadcastMuseState() {
+    if (closed) return;
+    broadcastSystem({ t: 'muse_state', ...getMusePublicSnapshot(), serverTime: Date.now() }, {
+      filter: (client) => client.welcomed,
+      nonCritical: true,
+    });
+  }
+
+  function sendMuseJson(payload) {
+    if (!museSocket || !museSocket.ws || museSocket.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      museSocket.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function mentionsMuse(text) {
+    const s = typeof text === 'string' ? text : '';
+    if (!s) return false;
+    return /星空/.test(s) || /muse/i.test(s);
+  }
+
+  function forwardChatToMuse({ client, text, ts }) {
+    if (!museSocket || !museSocket.ws || museSocket.ws.readyState !== WebSocket.OPEN) return;
+    const mentioned = mentionsMuse(text);
+    if (museConfig.mentionOnly && !mentioned) return;
+    sendMuseJson({
+      t: 'chat',
+      id: client.id,
+      nick: client.nick,
+      residentNo: client.residentNo || '',
+      guest: Boolean(client.guest),
+      scope: 'world',
+      text,
+      ts,
+      mentionsBot: mentioned,
+    });
+  }
+
+  function makeMuseLogClient() {
+    return {
+      userId: MUSE_BOT_ID,
+      username: 'muse_bot',
+      nick: museConfig.name,
+      residentNo: '',
+      clientIp: '',
+      bot: true,
+    };
+  }
+
+  function broadcastMuseSay(text, { masked = false, reason = '' } = {}) {
+    const chunks = splitMuseText(text, MUSE_CHUNK_MAX_LEN);
+    if (!chunks.length) return;
+    const style = getMuseStyle();
+    const logClient = makeMuseLogClient();
+    for (const chunk of chunks) {
+      const ts = Date.now();
+      recordChatLogEntry({
+        scope: 'world',
+        client: logClient,
+        text: chunk,
+        blocked: false,
+        masked,
+        reason,
+        ts,
+      });
+      const payload = JSON.stringify({
+        t: 'c',
+        id: MUSE_BOT_ID,
+        userId: MUSE_BOT_ID,
+        nick: style.name,
+        title: style.title,
+        residentNo: '',
+        guest: false,
+        scope: 'world',
+        text: chunk,
+        ts,
+        muse: true,
+        bubbleBg: style.bubbleBg,
+        textColor: style.textColor,
+      });
+      for (const peer of clients.values()) {
+        if (peer.welcomed) safeSendRaw(peer, payload, { nonCritical: true });
+      }
+    }
+  }
+
+  function handleMuseSay(rawText) {
+    const cleaned = typeof rawText === 'string'
+      ? rawText.replace(/[\u0000-\u001f\u007f<>]/g, '').trim()
+      : '';
+    if (!cleaned) return;
+    const text = cleaned.slice(0, MUSE_TEXT_MAX_LEN);
+    const logClient = makeMuseLogClient();
+    if (!moderator) {
+      broadcastMuseSay(text);
+      return;
+    }
+    void moderator
+      .moderateText(text, {
+        scene: 'world_chat',
+        userId: MUSE_BOT_ID,
+        username: 'muse_bot',
+        nick: museConfig.name,
+        ip: '',
+      })
+      .then((modRes) => {
+        if (!modRes || !modRes.ok) {
+          recordChatLogEntry({
+            scope: 'world',
+            client: logClient,
+            text,
+            blocked: true,
+            masked: false,
+            reason: String(modRes?.matched || modRes?.label || modRes?.source || modRes?.error || 'blocked'),
+            ts: Date.now(),
+          });
+          sendMuseJson({
+            t: 'err',
+            code: 'moderation_blocked',
+            msg: modRes?.error || '消息包含不合规内容，未能发送',
+            ts: Date.now(),
+          });
+          return;
+        }
+        if (modRes.masked && typeof modRes.text === 'string') {
+          const maskedText = stripUnsafeText(modRes.text, MUSE_TEXT_MAX_LEN) || '***';
+          const reason = Array.isArray(modRes.matchedTerms) && modRes.matchedTerms.length > 0
+            ? modRes.matchedTerms.join(',')
+            : (modRes.source || 'local_mask');
+          broadcastMuseSay(maskedText, { masked: true, reason });
+          return;
+        }
+        broadcastMuseSay(text);
+      })
+      .catch(() => {
+        if (moderator.tmsEnabled) {
+          sendMuseJson({ t: 'err', code: 'moderation_busy', msg: '内容安全审核服务繁忙，请稍后再试', ts: Date.now() });
+        } else {
+          broadcastMuseSay(text);
+        }
+      });
+  }
+
+  function handleMuseMessage(entry, raw) {
+    if (!entry || entry !== museSocket || closed) return;
+    entry.lastSeenAt = Date.now();
+    let msg = null;
+    try {
+      const str = typeof raw === 'string' ? raw : raw.toString('utf8');
+      msg = JSON.parse(str);
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'say') {
+      handleMuseSay(msg.text);
+    }
+  }
+
+  function cleanupMuseSocket(entry) {
+    if (!entry || entry.cleaned) return;
+    entry.cleaned = true;
+    if (museSocket === entry) {
+      museSocket = null;
+      museLastDisconnectedAt = Date.now();
+      broadcastMuseState();
+    }
+  }
+
+  function attachMuseSocket(ws) {
+    const prev = museSocket;
+    if (prev && prev.ws !== ws) {
+      prev.cleaned = true;
+      try {
+        prev.ws.close(4001, 'replaced');
+      } catch {}
+    }
+    const entry = {
+      ws,
+      connectedAt: Date.now(),
+      lastSeenAt: Date.now(),
+      isAlive: true,
+      cleaned: false,
+    };
+    museSocket = entry;
+    museLastConnectedAt = entry.connectedAt;
+    ws.on('pong', () => {
+      entry.isAlive = true;
+      entry.lastSeenAt = Date.now();
+    });
+    ws.on('message', (raw) => {
+      handleMuseMessage(entry, raw);
+    });
+    ws.on('close', () => {
+      cleanupMuseSocket(entry);
+    });
+    ws.on('error', () => {
+      try {
+        ws.terminate();
+      } catch {}
+      cleanupMuseSocket(entry);
+    });
+    sendMuseJson({
+      t: 'bot_welcome',
+      nick: museConfig.name,
+      title: museConfig.title,
+      scope: 'world',
+      mentionOnly: Boolean(museConfig.mentionOnly),
+      style: getMuseStyle(),
+      serverTime: Date.now(),
+    });
+    broadcastMuseState();
+  }
+
+  function extractMuseKey(req) {
+    const auth = typeof req?.headers?.authorization === 'string' ? req.headers.authorization.trim() : '';
+    if (auth) {
+      const m = /^Bearer\s+(\S+)\s*$/i.exec(auth);
+      if (m && m[1]) return m[1];
+    }
+    try {
+      const parsed = new URL(req.url || '/ws/bot', 'http://localhost');
+      return (parsed.searchParams.get('key') || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  function verifyMuseKey(candidate) {
+    if (!botKeyDigest || typeof candidate !== 'string') return false;
+    const norm = candidate.trim().toLowerCase();
+    if (!MUSE_KEY_RE.test(norm)) return false;
+    const digest = crypto.createHash('sha256').update(norm, 'utf8').digest();
+    return digest.length === botKeyDigest.length && crypto.timingSafeEqual(digest, botKeyDigest);
+  }
+
+  function handleMuseUpgrade(req, socket, head) {
+    socket.on('error', () => {});
+    if (!botChannelEnabled) {
+      try {
+        socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      } catch {}
+      socket.destroy();
+      return;
+    }
+    if (!verifyMuseKey(extractMuseKey(req))) {
+      const body = JSON.stringify({ ok: false, code: 'invalid_key', msg: '密钥错误' });
+      try {
+        socket.end(
+          `HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`
+        );
+      } catch {}
+      return;
+    }
+    museWss.handleUpgrade(req, socket, head, (ws) => {
+      attachMuseSocket(ws);
+    });
+  }
+
+  function setMuseConfig(raw) {
+    const patch = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    museConfig = normalizeMuseConfig({ ...museConfig, ...patch }, museConfig);
+    broadcastMuseState();
+    sendMuseJson({
+      t: 'muse_style',
+      style: getMuseStyle(),
+      mentionOnly: Boolean(museConfig.mentionOnly),
+      serverTime: Date.now(),
+    });
+    return { ...museConfig };
+  }
+
+  function getMuseStatus() {
+    const connected = Boolean(museSocket && museSocket.ws && museSocket.ws.readyState === WebSocket.OPEN);
+    return {
+      connected,
+      channelEnabled: botChannelEnabled,
+      connectedAt: connected ? museSocket.connectedAt : 0,
+      lastSeenAt: connected ? museSocket.lastSeenAt : 0,
+      lastConnectedAt: museLastConnectedAt || 0,
+      lastDisconnectedAt: museLastDisconnectedAt || 0,
+      config: { ...museConfig },
+    };
   }
 
   function sendSystemToUser(userId, payload) {
@@ -6257,6 +6659,17 @@ export function createMultiplayerServer({
     try {
       wss.close();
     } catch {}
+    if (museSocket) {
+      const entry = museSocket;
+      museSocket = null;
+      entry.cleaned = true;
+      try {
+        entry.ws.close(1001, 'server_shutdown');
+      } catch {}
+    }
+    try {
+      museWss.close();
+    } catch {}
   }
 
   return {
@@ -6299,6 +6712,8 @@ export function createMultiplayerServer({
     setOnlineUserMute,
     setWorldChatLocked,
     isWorldChatLocked,
+    setMuseConfig,
+    getMuseStatus,
     getOnlineUsersMap,
     getPublicMapPlayers,
     getAdminMapPlayers,

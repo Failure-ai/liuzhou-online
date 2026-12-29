@@ -130,13 +130,14 @@ export function mountModerationView(container, ctx) {
                 <span class="pill ${m.scope === 'world' ? 'pill-lime' : 'pill-info'}">${m.scope === 'world' ? '世界' : '附近'}</span>
                 <strong style="font-size:13.5px;">${esc(m.nick || m.username || '游客')}</strong>
                 ${m.residentNo ? citizenKbd(m.residentNo) : ''}
+                ${m.bot ? '<span class="pill pill-info">Muse</span>' : ''}
                 ${m.blocked ? `<span class="pill pill-danger">已拦截 · ${esc(m.reason || '')}</span>` : ''}
                 ${m.masked ? '<span class="pill pill-warning">已打码***</span>' : ''}
                 <span class="tabular" style="font-size:11.5px;color:var(--adm-text-muted);margin-left:auto;">${fmtTime(m.ts, { short: true })}</span>
               </div>
               <div style="word-break:break-word;font-size:13.5px;font-weight:700;padding:2px 0;">${esc(m.text)}</div>
             </div>
-            ${m.userId && canModWrite ? `
+            ${m.userId && canModWrite && !m.bot ? `
               <div class="row" style="gap:5px;flex-shrink:0;">
                 <button type="button" class="btn btn-xs btn-warning-soft" data-cm-mute="15" data-uid="${esc(m.userId)}">禁言15m</button>
                 <button type="button" class="btn btn-xs btn-warning-soft" data-cm-mute="1440" data-uid="${esc(m.userId)}">禁言24h</button>

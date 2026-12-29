@@ -230,6 +230,25 @@ const MP_HUD_CSS = `
   background:#e2e8f0;color:#475569;
   border:1px solid #94a3b8;font-size:9.5px;font-weight:800;vertical-align:1px;
 }
+.lz-mp-msg.muse{
+  background:#ede9fe;color:#4c1d95;
+  border:1.5px solid rgba(20,24,31,.18);
+}
+.lz-mp-msg-muse-badge{
+  display:inline-block;margin-right:4px;padding:0 5px;border-radius:4px;
+  background:#14181f;color:var(--lz-lime,#ccf73a);
+  font-size:9.5px;font-weight:900;vertical-align:1px;
+}
+.lz-mp-muse-status{
+  margin-left:6px;padding:1px 6px;border-radius:999px;
+  font-size:10px;font-weight:800;line-height:1.4;white-space:nowrap;
+  background:rgba(255,255,255,.14);color:#cbd5e1;
+  border:1px solid rgba(255,255,255,.22);
+}
+.lz-mp-muse-status.online{
+  background:var(--lz-lime,#ccf73a);color:var(--lz-ink,#14181f);
+  border-color:var(--lz-lime,#ccf73a);
+}
 .lz-mp-report-btn{
   all:unset;box-sizing:border-box;cursor:pointer;
   display:inline-flex;align-items:center;gap:2px;
@@ -566,6 +585,7 @@ export function createMultiplayerHUD({
           <div class="lz-mp-drawer-title">
             <span class="lz-mp-drawer-tag">LIVE</span>
             <span>柳州联机频道</span>
+            <span class="lz-mp-muse-status" data-mp-muse-status>Muse未连接</span>
           </div>
           <div class="lz-mp-drawer-actions">
             <button type="button" class="lz-mp-scope-btn active" data-mp-scope="nearby">附近</button>
@@ -634,6 +654,7 @@ export function createMultiplayerHUD({
   const unreadEl = root.querySelector('[data-mp-unread]');
   const peekEl = root.querySelector('[data-mp-peek]');
   const drawerEl = root.querySelector('[data-mp-drawer]');
+  const museStatusEl = root.querySelector('[data-mp-muse-status]');
   const feedEl = root.querySelector('[data-mp-feed]');
   const formEl = root.querySelector('[data-mp-form]');
   const inputEl = root.querySelector('[data-mp-input]');
@@ -679,6 +700,7 @@ export function createMultiplayerHUD({
   let muteTimer = 0;
   let chatFlags = { world: true, nearby: true };
   let isGuestMode = false;
+  let museState = { connected: false, style: null };
 
   // rAF DOM 批处理状态（百人广场聊天气泡爆发时每帧至多一次合并挂载 + 一次 scrollHeight 读取，零逐条强制回流）
   const pendingFeedNodes = [];
@@ -1081,28 +1103,65 @@ export function createMultiplayerHUD({
     scheduleDomFlush();
   }
 
+  function safeMuseColor(value) {
+    const s = typeof value === 'string' ? value.trim() : '';
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : '';
+  }
+
+  function setMuseState(next) {
+    const connected = Boolean(next && next.connected);
+    const rawStyle = next && next.style && typeof next.style === 'object' ? next.style : null;
+    museState = {
+      connected,
+      style: rawStyle
+        ? {
+            title: typeof rawStyle.title === 'string' ? rawStyle.title.slice(0, 8) : '',
+            name: typeof rawStyle.name === 'string' ? rawStyle.name.slice(0, 16) : '',
+            bubbleBg: safeMuseColor(rawStyle.bubbleBg),
+            textColor: safeMuseColor(rawStyle.textColor),
+          }
+        : null,
+    };
+    if (museStatusEl) {
+      museStatusEl.textContent = connected ? 'Muse已连接' : 'Muse未连接';
+      museStatusEl.classList.toggle('online', connected);
+    }
+    return { ...museState, style: museState.style ? { ...museState.style } : null };
+  }
+
   function pushChat(msg) {
     if (!msg || !msg.text) return;
+    const isMuse = Boolean(msg.muse);
     const div = document.createElement('div');
-    div.className = `lz-mp-msg${msg.isSelf ? ' self' : ''}`;
+    div.className = `lz-mp-msg${msg.isSelf ? ' self' : ''}${isMuse ? ' muse' : ''}`;
     const scopeLabel = msg.scope === 'world' ? '全城' : '附近';
     const scopeCls = msg.scope === 'world' ? ' world' : '';
-    const resTag = msg.residentNo
-      ? '<span class="lz-mp-msg-res">居民</span>'
-      : '<span class="lz-mp-msg-guest">游客</span>';
+    const resTag = isMuse
+      ? `<span class="lz-mp-msg-muse-badge">${escapeHtml(msg.title || (museState.style && museState.style.title) || '星空')}</span>`
+      : msg.residentNo
+        ? '<span class="lz-mp-msg-res">居民</span>'
+        : '<span class="lz-mp-msg-guest">游客</span>';
     const safeNick = escapeHtml(msg.nick || '柳州市民');
     const safeText = escapeHtml(msg.text);
-    const reportBtnHtml = !msg.isSelf
+    const reportBtnHtml = !msg.isSelf && !isMuse
       ? `<button type="button" class="lz-mp-report-btn" data-mp-report-chat title="举报该发言">${REPORT_FLAG_SVG}<span>举报</span></button>`
       : '';
-    if (!msg.isSelf) {
+    const museBg = isMuse ? safeMuseColor(msg.bubbleBg) : '';
+    const museFg = isMuse ? safeMuseColor(msg.textColor) : '';
+    if (museBg) div.style.background = museBg;
+    if (museFg) div.style.color = museFg;
+    if (!msg.isSelf && !isMuse) {
       div.dataset.targetUserId = String(msg.userId || msg.id || '');
       div.dataset.targetNick = String(msg.nick || '柳州市民');
       div.dataset.snippet = String(msg.text || '').slice(0, 200);
     }
     div.innerHTML = `<span class="lz-mp-msg-scope${scopeCls}">${scopeLabel}</span>${resTag}<span class="lz-mp-msg-nick">${safeNick}:</span><span>${safeText}</span>${reportBtnHtml}`;
     queueFeedNode(div, { type: 'chat', ...msg });
-    queuePeekLine(`<span class="lz-mp-msg-scope${scopeCls}">${scopeLabel}</span><span class="lz-mp-msg-nick">${safeNick}:</span>${safeText}`, false);
+    const peekTag = isMuse ? resTag : '';
+    const peekText = isMuse && museFg
+      ? `<span style="color:${museFg}">${safeText}</span>`
+      : safeText;
+    queuePeekLine(`<span class="lz-mp-msg-scope${scopeCls}">${scopeLabel}</span>${peekTag}<span class="lz-mp-msg-nick">${safeNick}:</span>${peekText}`, false);
   }
 
   function pushInteract() {
@@ -1554,6 +1613,8 @@ export function createMultiplayerHUD({
     setScope,
     setMutedUntil,
     setChatFlags,
+    setMuseState,
+    getMuseState: () => ({ ...museState, style: museState.style ? { ...museState.style } : null }),
     setGuestMode,
     setOnReportPlayer,
     pushChat,

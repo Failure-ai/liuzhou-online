@@ -19,7 +19,7 @@ export const ROLE_META = Object.freeze({
   gm_support: {
     label: 'GM 客服',
     badge: 'pill-info',
-    perms: ['dashboard', 'players', 'mails', 'invites', 'reports', 'moderation_read', 'audit_read'],
+    perms: ['dashboard', 'players', 'mails', 'invites', 'reports', 'moderation_read', 'audit_read', 'muse'],
   },
   moderator: {
     label: '审核官',
@@ -134,6 +134,7 @@ export const AUDIT_MODULE_LABELS = Object.freeze({
   players: '玩家 GM',
   invites: '邀请码',
   moderation: '聊天风控',
+  muse: 'Muse 助手',
   reports: '举报工单',
   world: '世界导演',
   economy: '经济倍率',

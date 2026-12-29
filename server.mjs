@@ -1785,6 +1785,7 @@ server.headersTimeout = 66000;
 multiplayer = createMultiplayerServer({
   server, authService, buildVersion: BUILD_VERSION,
   onUserPresence: barLounge.dice.onUserPresence,
+  botKey: process.env.BOT_KEY,
 });
 authService.attachMultiplayer?.(multiplayer);
 

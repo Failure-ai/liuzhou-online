@@ -64,6 +64,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     'reports',
     'moderation_read',
     'audit_read',
+    'muse',
   ]),
   moderator: Object.freeze([
     'dashboard',
@@ -2443,6 +2444,71 @@ export function createAdminService({
           after: { locked },
         });
         return sendJson(res, 200, { ok: true, locked });
+      }
+
+      if (pathname === '/api/admin/muse/config' && method === 'GET') {
+        const authCtx = requireAdmin(req, res, 'muse');
+        if (!authCtx) return;
+        const status = mp()?.getMuseStatus?.() || null;
+        const config = status?.config || store.getOpsConfig('muse') || {};
+        return sendJson(res, 200, {
+          ok: true,
+          config,
+          status: {
+            connected: Boolean(status?.connected),
+            channelEnabled: Boolean(status?.channelEnabled),
+            connectedAt: Number(status?.connectedAt) || 0,
+            lastSeenAt: Number(status?.lastSeenAt) || 0,
+            lastConnectedAt: Number(status?.lastConnectedAt) || 0,
+            lastDisconnectedAt: Number(status?.lastDisconnectedAt) || 0,
+          },
+        });
+      }
+
+      if (pathname === '/api/admin/muse/config' && (method === 'PUT' || method === 'PATCH')) {
+        const authCtx = requireAdmin(req, res, 'muse');
+        if (!authCtx) return;
+        const body = await readJsonBody(req, 16 * 1024);
+        const prev = store.getOpsConfig('muse') || {};
+        const patch = {};
+        if (body.title !== undefined) {
+          const title = stripCleanText(String(body.title ?? ''), 8);
+          if (!title) return sendJson(res, 400, { ok: false, error: '称号不能为空（最多 8 个字）' });
+          patch.title = title;
+        }
+        if (body.name !== undefined) {
+          const name = stripCleanText(String(body.name ?? ''), 16);
+          if (!name) return sendJson(res, 400, { ok: false, error: '回复名称不能为空（最多 16 个字）' });
+          patch.name = name;
+        }
+        const parseColor = (raw, label) => {
+          const c = typeof raw === 'string' ? raw.trim() : '';
+          if (!/^#[0-9a-fA-F]{6}$/.test(c)) return { error: `${label}格式不正确，需为 #rrggbb` };
+          return { value: c.toLowerCase() };
+        };
+        if (body.bubbleBg !== undefined) {
+          const parsed = parseColor(body.bubbleBg, '气泡背景色');
+          if (parsed.error) return sendJson(res, 400, { ok: false, error: parsed.error });
+          patch.bubbleBg = parsed.value;
+        }
+        if (body.textColor !== undefined) {
+          const parsed = parseColor(body.textColor, '文字颜色');
+          if (parsed.error) return sendJson(res, 400, { ok: false, error: parsed.error });
+          patch.textColor = parsed.value;
+        }
+        if (body.mentionOnly !== undefined) patch.mentionOnly = Boolean(body.mentionOnly);
+        const saved = store.setOpsConfig('muse', { ...prev, ...patch }, authCtx.admin.username);
+        const updated = mp()?.setMuseConfig?.(saved.value) || saved.value;
+        audit(authCtx.admin, req, {
+          module: 'muse',
+          action: 'muse_config_update',
+          targetType: 'ops_config',
+          targetId: 'muse',
+          summary: `更新 Muse 聊天样式（称号=${updated.title}，名称=${updated.name}，气泡=${updated.bubbleBg}，文字=${updated.textColor}，${updated.mentionOnly ? '仅@转发' : '全部转发'}）`,
+          before: prev,
+          after: updated,
+        });
+        return sendJson(res, 200, { ok: true, config: updated });
       }
 
       if (pathname === '/api/admin/moderation/words' && method === 'GET') {
