@@ -18,7 +18,7 @@
 
 **在线地址：<https://liuzhou-online.up.railway.app>** · 东南亚节点 · Node 24 · 0.5 G 容量
 
-**在线地址：<https://liuzhou-online.go.altare.global>** · 新加坡节点 · Node 24 · 15 G 容量
+**在线地址：<https://liuzhou-online.go.altare.global>** (已接入AI聊天) · 新加坡节点 · Node 24 · 15 G 容量
 
 </div>
 
