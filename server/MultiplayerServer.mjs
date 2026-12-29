@@ -5508,14 +5508,45 @@ export function createMultiplayerServer({
         const originUrl = new URL(rawOrigin);
         const originHost = originUrl.host.toLowerCase();
         const originHostname = originUrl.hostname.toLowerCase();
-        const reqHost = String(req.headers?.host || '').trim().toLowerCase();
+        const stripPort = (h) => String(h || '').trim().toLowerCase().replace(/:\d+$/, '');
+        const candidateHosts = [];
+        const collectHost = (rawHost) => {
+          const text = String(rawHost || '').trim().toLowerCase();
+          if (!text) return;
+          for (const part of text.split(',')) {
+            const v = part.trim();
+            if (v) candidateHosts.push(v);
+          }
+        };
+        collectHost(req.headers?.host);
+        collectHost(req.headers?.['x-forwarded-host']);
+        const originHostNoPort = stripPort(originHost);
+        const hostMatches = candidateHosts.some((h) => h === originHost || stripPort(h) === originHostNoPort);
+        // 反向代理（Cloudflare / Railway 等）重写 Host 头时，通过内部主机名或 x-forwarded-host 兜底判断
+        const isInternalHost = (h) => {
+          const hp = stripPort(h);
+          return (
+            hp === 'localhost' ||
+            hp === '127.0.0.1' ||
+            hp === '::1' ||
+            hp === '0.0.0.0' ||
+            /^10\./.test(hp) ||
+            /^192\.168\./.test(hp) ||
+            /^172\.(1[6-9]|2\d|3[01])\./.test(hp) ||
+            hp.endsWith('.railway.app') ||
+            hp.endsWith('.up.railway.app') ||
+            hp.endsWith('.railway.internal')
+          );
+        };
+        const hostRewrittenByProxy = candidateHosts.length === 0 || candidateHosts.every(isInternalHost);
         if (
-          (reqHost && originHost === reqHost) ||
+          hostMatches ||
           originHostname === 'localhost' ||
           originHostname === '127.0.0.1' ||
           originHostname === '::1' ||
           ALLOWED_WS_ORIGINS_EXTRA.has(originUrl.origin.toLowerCase()) ||
-          ALLOWED_WS_ORIGINS_EXTRA.has(originHost)
+          ALLOWED_WS_ORIGINS_EXTRA.has(originHost) ||
+          hostRewrittenByProxy
         ) {
           originAllowed = true;
         }
@@ -5523,6 +5554,9 @@ export function createMultiplayerServer({
         originAllowed = false;
       }
       if (!originAllowed) {
+        console.warn(
+          `[MultiplayerServer] WS origin rejected: origin=${rawOrigin} host=${req.headers?.host || ''} x-forwarded-host=${req.headers?.['x-forwarded-host'] || ''}`
+        );
         try {
           socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         } catch {}
